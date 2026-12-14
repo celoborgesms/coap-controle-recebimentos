@@ -1452,6 +1452,12 @@ function buildPDF(list, layout) {
   doc.save(`COAP-${area}-${todayISO()}.pdf`);
 }
 
+/* Instalar na tela inicial do celular (PWA) */
+if ("serviceWorker" in navigator && location.protocol.startsWith("http")) {
+  window.addEventListener("load", () =>
+    navigator.serviceWorker.register("sw.js").catch(() => {}));
+}
+
 /* ---------------- início ---------------- */
 (async function init() {
   $("loginMode").textContent = CLOUD

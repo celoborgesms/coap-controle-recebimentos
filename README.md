@@ -1,4 +1,4 @@
-# COAP — Controle de Recebimentos (v2)
+# COAP — Controle de Recebimentos (v3, nuvem ativa + celular)
 
 Correções desta versão:
 
@@ -52,17 +52,33 @@ pessoas cadastradas verem as mesmas notas de qualquer PC:
    (`celoborgesms@gmail.com` / `abc.123`).
 3. Em **Authentication → Sign In / Providers → Email**, desative
    **"Confirm email"** (para os usuários que você cadastrar já entrarem direto).
-4. Em **Project Settings → API**, copie a **Project URL** e a chave **anon public**
-   e cole nos campos de `config.js`. Nunca use a chave `service_role` no site.
+4. Em **Project Settings** (engrenagem), copie a **Project URL** (em **Data API**) e a
+   chave pública (em **API Keys**): pode ser a **Publishable** (`sb_publishable_...`)
+   ou a antiga **anon public** (`eyJ...`). Cole as duas nos campos de `config.js`.
+   Nunca use a chave secreta (`service_role`/`sb_secret_...`) no site.
 5. Suba os arquivos de novo. A tela de login mostrará "Nuvem ativa".
 6. Entre como principal, troque a senha e cadastre as outras pessoas em
    **Cadastros e usuários** (nome, e-mail, senha inicial e permissão).
 
 Observações:
 
-- A chave `anon public` pode ficar no site: quem protege os dados são as regras
+- A chave pública (Publishable/anon) pode ficar no site: quem protege os dados são as regras
   de segurança criadas pelo SQL (só usuário cadastrado e ativo lê/grava).
 - Se você já tinha notas no modo local, baixe o backup (Cadastros e usuários →
   Backup) antes de ligar a nuvem e restaure depois de entrar na nuvem.
 - As bibliotecas (Supabase, ExcelJS, jsPDF) vêm de CDN: exportar e usar a nuvem
   exige internet.
+
+## Nuvem já configurada
+
+O `config.js` desta versão já vem com a URL e a chave pública do projeto
+Supabase do Marcelo. Basta subir os arquivos no GitHub: a tela de login
+mostra "Nuvem ativa" e os dados são os mesmos em qualquer computador/celular.
+
+## Usar no celular
+
+O layout se adapta ao navegador do celular. Para virar um "aplicativo":
+abra o site no Chrome do Android, toque nos três pontinhos e em
+**Adicionar à tela inicial** (ou **Instalar aplicativo**). O ícone da COAP
+fica na tela inicial e abre em tela cheia. No iPhone: Safari → compartilhar →
+**Adicionar à Tela de Início**.

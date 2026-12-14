@@ -14,9 +14,9 @@
 //
 // Enquanto os campos abaixo estiverem vazios, o sistema funciona
 // em MODO LOCAL: login e dados ficam só neste navegador/computador.
-// NUNCA cole aqui a chave "service_role" — só a "anon public".
+// NUNCA cole aqui a chave secreta ("service_role"/"sb_secret_...").
 // ============================================================
 window.COAP_CONFIG = {
-  supabaseUrl: "",
-  supabaseAnonKey: ""
+  supabaseUrl: "https://qhwrmodwhxxjgpvxsqzz.supabase.co",
+  supabaseAnonKey: "sb_publishable_2KuQMoiVse39Ne0e1UK9dA_zizUQezU"
 };
