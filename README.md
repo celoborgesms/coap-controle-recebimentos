@@ -1,4 +1,36 @@
-# COAP — Controle de Recebimentos (v2.1)
+# COAP — Controle de Recebimentos (v2.2)
+
+Novidades da v2.2 (compacta, no estilo do print de referência):
+
+- **Lista enxuta**: sem cartões de métricas e sem grade de metadados. O cartão
+  fechado mostra só NF/série · empresa, data, situação do pedido
+  (Falta pedido / Pedido parcial / Pedido completo), etapa, nº de produtos e a
+  linha autorizado/descarregado. Os produtos ficam ocultos e abrem no botão
+  **Ver produtos (n)**; chave, valor, destinatário, conferência, observações,
+  histórico e NCM/CFOP ficam dentro de **Mais dados**, recolhido.
+- **Chips rápidos** Todas / Falta pedido / Pedido parcial / Pedido completo
+  contando **notas** (nota com produto sem pedido conta em Falta pedido).
+  Busca visível; filtros avançados recolhidos atrás de **Mais filtros**.
+- **Editor compacto**: Nota fiscal, Recebimento e Produtos, com campos
+  secundários em **Mais dados** (nada é apagado ao salvar). Colar a chave de
+  44 dígitos preenche NF, série e CNPJ sozinha.
+- **Pedido com quantidade**: cada nº de pedido pode ter a "Qtd. neste pedido"
+  (`item.orders`), sincronizado com os campos antigos — notas antigas abrem
+  normalmente e nada muda no Supabase.
+- **Meu DANFE em um toque**: copia a chave **antes** de abrir o
+  meudanfe.com.br; é só colar no campo e clicar em Buscar. Botão também no editor.
+- **Excel em 1 clique**, das notas filtradas na tela, sem janela de opções:
+  abas **Resumo, Produtos, Pedidos, Notas** no formato do exemplo. Quantidade
+  e qtd. com/sem pedido só na 1ª linha de cada produto (lotes extras em
+  branco), para os totais não duplicarem. **PDF** também direto e compacto.
+- Preserva nuvem, login/papéis, áreas, cadastros/admin/backup, importação de
+  XML com conferência, vários pedidos por produto, autorização de outra
+  pessoa sem pedido, faturamento só com pedido e conferência paralela.
+
+**Ao publicar a v2.2: o ZIP NÃO traz `config.js`** — mantenha o `config.js`
+atual do site, sem apagar nem substituir, senão a nuvem desliga.
+
+## Histórico da v2.1
 
 Novidades da v2.1:
 
@@ -60,13 +92,17 @@ Correções desta versão:
 
 - `index.html`, `styles.css`, `app.js` — o sistema.
 - `assets/logo-coap.png` — logotipo.
-- `config.js` — onde ligar a nuvem (Supabase).
-- `supabase-setup.sql` — script que cria o banco na nuvem.
+- `jspdf.umd.min.js` — biblioteca do PDF (local).
+- `manifest.webmanifest`, `sw.js` — instalação/cache no celular.
+- `config.js` — onde ligar a nuvem (Supabase). **Não vai no ZIP da v2.2**:
+  mantenha o arquivo atual do site.
+- `supabase-setup.sql` — script que cria o banco na nuvem (não precisa rodar de novo).
 
 ## Publicar (GitHub Pages)
 
-1. Envie **todos os arquivos e a pasta `assets/`** para a raiz do repositório
-   `coap-controle-recebimentos` (substituindo os antigos).
+1. Envie **todos os arquivos do ZIP e a pasta `assets/`** para a raiz do
+   repositório `coap-controle-recebimentos` (substituindo os antigos),
+   **sem apagar nem substituir o `config.js` que já está no site**.
 2. Em **Settings → Pages**, confirme `main` e `/ (root)`.
 3. Abra o endereço publicado e entre com o e-mail/senha acima.
    Os dados da versão anterior (neste navegador) são migrados automaticamente.
@@ -94,5 +130,5 @@ Observações:
   de segurança criadas pelo SQL (só usuário cadastrado e ativo lê/grava).
 - Se você já tinha notas no modo local, baixe o backup (Cadastros e usuários →
   Backup) antes de ligar a nuvem e restaure depois de entrar na nuvem.
-- As bibliotecas (Supabase, ExcelJS, jsPDF) vêm de CDN: exportar e usar a nuvem
-  exige internet.
+- Supabase e ExcelJS vêm de CDN e o plugin de tabela do PDF também: usar a
+  nuvem e exportar exige internet. O jsPDF principal é local (`jspdf.umd.min.js`).

@@ -4,8 +4,9 @@
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover">
 <meta name="theme-color" content="#17452f">
-<title>COAP | Controle de Recebimentos</title>
+<title>COAP | Controle de Recebimentos v2.2</title>
 <link rel="icon" href="assets/logo-coap.png">
+<link rel="manifest" href="manifest.webmanifest">
 <link rel="stylesheet" href="styles.css">
 </head>
 <body>
@@ -61,28 +62,26 @@
         <div class="muted" id="areaDesc">Notas emitidas para a cooperativa e conferência com pedidos.</div>
       </div>
       <div class="actions">
-        <button class="btn primary-action" id="newBtn"><svg class="ic" viewBox="0 0 24 24" aria-hidden="true"><path d="M12 5v14M5 12h14"/></svg> Nova nota</button>
+        <button class="btn primary-action" id="newBtn"><svg class="ic" viewBox="0 0 24 24" aria-hidden="true"><path d="M12 5v14M5 12h14"/></svg> Registrar nota</button>
         <label class="btn secondary filelabel" id="importLabel"><svg class="ic" viewBox="0 0 24 24" aria-hidden="true"><path d="M12 3v11m0 0 4.5-4.5M12 14 7.5 9.5M4 17v2a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2v-2"/></svg> Importar XML
           <input id="xmlFiles" type="file" accept=".xml,text/xml,application/xml" multiple hidden>
         </label>
-        <button class="btn gold" id="excelBtn"><svg class="ic" viewBox="0 0 24 24" aria-hidden="true"><path d="M4 20V10M10 20V4M16 20v-8M22 20H2"/></svg> Excel</button>
-        <button class="btn secondary" id="pdfBtn"><svg class="ic" viewBox="0 0 24 24" aria-hidden="true"><path d="M7 3h7l5 5v13a1 1 0 0 1-1 1H7a1 1 0 0 1-1-1V4a1 1 0 0 1 1-1Z"/><path d="M14 3v5h5"/></svg> PDF</button>
+        <button class="btn gold" id="excelBtn"><svg class="ic" viewBox="0 0 24 24" aria-hidden="true"><path d="M4 20V10M10 20V4M16 20v-8M22 20H2"/></svg> Baixar Excel</button>
+        <button class="btn secondary" id="pdfBtn"><svg class="ic" viewBox="0 0 24 24" aria-hidden="true"><path d="M7 3h7l5 5v13a1 1 0 0 1-1 1H7a1 1 0 0 1-1-1V4a1 1 0 0 1 1-1Z"/><path d="M14 3v5h5"/></svg> Baixar PDF</button>
       </div>
     </div>
 
-    <section class="grid" id="metrics"></section>
-
     <section class="panel search-panel">
       <div class="search-row">
-        <div class="field search-field"><label for="q">Pesquisar</label>
+        <div class="field search-field">
           <div class="search-box">
             <svg class="ic" viewBox="0 0 24 24" aria-hidden="true"><circle cx="11" cy="11" r="7"/><path d="m20 20-3.8-3.8"/></svg>
-            <input id="q" type="search" placeholder="NF, produto, fornecedor, lote, pedido...">
+            <input id="q" type="search" aria-label="Buscar" placeholder="Buscar por NF, empresa, CNPJ, produto, lote, chave ou nº do pedido">
           </div>
         </div>
         <button class="btn secondary" id="toggleFilters" aria-expanded="false" aria-controls="filtersBody">
           <svg class="ic" viewBox="0 0 24 24" aria-hidden="true"><path d="M4 6h16M7 12h10M10 18h4"/></svg>
-          Filtros <span class="filter-badge hidden" id="filterBadge">0</span>
+          Mais filtros <span class="filter-badge hidden" id="filterBadge">0</span>
         </button>
       </div>
       <div class="quick-chips" id="quickChips" role="group" aria-label="Atalhos de categoria"></div>
@@ -130,11 +129,7 @@
       <div class="row filters-foot"><span class="muted" id="resultCount"></span></div>
     </section>
 
-    <section class="panel">
-      <div class="panel-head">
-        <h3>Notas fiscais</h3>
-        <span class="muted notes-hint">Cada NF aparece uma vez. Toque em “Ver produtos” para abrir os itens.</span>
-      </div>
+    <section class="notes-section">
       <div id="noteList"></div>
       <div class="empty hidden" id="empty">Nenhuma nota nesta área com esses filtros.<br>Importe um XML ou cadastre uma nota manualmente.</div>
     </section>
@@ -189,7 +184,7 @@
     </section>
   </section>
 
-  <div class="footer">COAP · Cooperativa Agropecuária Primavera · Controle de Recebimentos</div>
+  <div class="footer">COAP · Cooperativa Agropecuária Primavera · Controle de Recebimentos · v2.2</div>
 </main>
 </div>
 
@@ -206,7 +201,7 @@
 <script src="config.js"></script>
 <script src="https://cdn.jsdelivr.net/npm/@supabase/supabase-js@2/dist/umd/supabase.min.js"></script>
 <script src="https://cdn.jsdelivr.net/npm/exceljs@4.4.0/dist/exceljs.min.js"></script>
-<script src="https://cdn.jsdelivr.net/npm/jspdf@2.5.1/dist/jspdf.umd.min.js"></script>
+<script src="jspdf.umd.min.js"></script>
 <script src="https://cdn.jsdelivr.net/npm/jspdf-autotable@3.8.2/dist/jspdf.plugin.autotable.min.js"></script>
 <script src="app.js"></script>
 </body>

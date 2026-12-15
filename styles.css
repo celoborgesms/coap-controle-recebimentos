@@ -342,3 +342,81 @@ body.filters-closed .filters-body{display:none}
 .checkline{display:flex;align-items:center;gap:10px;font-weight:700;color:var(--green2);min-height:44px;cursor:pointer}
 .checkline input{width:20px;height:20px;accent-color:var(--green2)}
 .lot-editor>.smallbtn{justify-self:start;min-width:44px;justify-content:center}
+
+/* ============================================================
+   v2.2 — compacta estilo print: cartão enxuto, produtos ocultos
+   ============================================================ */
+.notes-section{margin-top:12px}
+.note{box-shadow:0 4px 16px rgba(23,69,47,.06)}
+.note-head{flex-direction:column;gap:9px;padding:13px 15px;background:#fff}
+.note-main{width:100%;min-width:0}
+.note-title{justify-content:space-between;align-items:baseline;font-size:16px}
+.note-title>span:first-child{min-width:0;overflow-wrap:anywhere}
+.note-date{flex:0 0 auto;color:var(--muted);font-size:13px;font-weight:600}
+.note-situation{display:flex;gap:8px;align-items:center;flex-wrap:wrap;margin-top:6px;
+  color:#43544a;font-size:13px}
+.note-auth{margin-top:7px;background:#fff8df;border-radius:8px;padding:7px 10px;
+  font-size:13px;color:#69521b}
+.note-actions{width:100%}
+.note-items{padding:2px 12px 12px;background:#fbfdfb}
+.item-row{padding:11px 12px}
+.item-code{color:var(--muted);font-size:12px;font-weight:600;margin-left:6px}
+.item-line{display:flex;gap:8px;align-items:center;flex-wrap:wrap;margin-top:6px;font-size:14px}
+.lot-line{margin-top:6px;font-size:13.5px;color:#43544a;background:#eef6f0;
+  border:1px solid #d9e9dc;border-radius:8px;padding:6px 10px}
+.lot-line.expiring{background:#fff4d6;border-color:#ecd28a}
+.lot-line.expired{background:#ffe9e9;border-color:#f0bcbc}
+.more-data{margin-top:12px;border:1px solid var(--line);border-radius:10px;background:#fff}
+.more-data>summary{cursor:pointer;font-weight:700;color:var(--green2);
+  padding:11px 13px;min-height:44px;display:flex;align-items:center}
+.more-data[open]>summary{border-bottom:1px solid var(--line)}
+.more-data>*:not(summary){margin-left:13px;margin-right:13px}
+.more-data>*:last-child{margin-bottom:13px}
+.more-grid{display:grid;grid-template-columns:repeat(3,1fr);gap:9px 16px;
+  font-size:13px;padding-top:11px}
+.more-grid div span{display:block;color:var(--muted);font-size:11px;font-weight:700;
+  text-transform:uppercase;letter-spacing:.4px}
+.more-key{grid-column:1/-1}
+.more-key code{word-break:break-all;background:#eef4ef;border-radius:5px;
+  padding:2px 6px;font-size:12px;margin-right:8px}
+.more-item,.more-notes{margin-top:10px;font-size:13px;color:#43544a}
+.key-row{display:flex;gap:8px;align-items:stretch}
+.key-row input{flex:1;min-width:0}
+.key-row .btn{flex:0 0 auto}
+.field-hint{font-size:12px;color:var(--muted)}
+.lots-editor{margin-top:11px}
+.lots-head,.lot-editor{display:grid;grid-template-columns:1.4fr 1.1fr .9fr auto;
+  gap:8px;align-items:center}
+.lots-head{font-size:12px;font-weight:700;color:#54655a;margin-bottom:5px}
+.lot-editor{margin-bottom:8px}
+.lot-editor input{width:100%;min-width:0;border:1px solid #d5e0d7;border-radius:9px;
+  padding:10px 11px;background:#fff;min-height:44px;font-size:16px}
+.orders-editor{grid-column:span 3}
+.order-input-row input.order-qty-0,.order-input-row input[class*="order-qty-"]{flex:0 1 150px}
+.item-more{margin-top:12px}
+.search-panel{margin-top:0}
+.filters-foot{margin-top:8px}
+@media(max-width:700px){
+  .bar h2{font-size:18px}
+  #areaDesc{font-size:12.5px}
+  .note-head{padding:12px}
+  .note-title{font-size:15.5px}
+  .note-actions .smallbtn{flex:1 1 auto;justify-content:center;min-height:44px;padding:6px 8px}
+  .more-grid{grid-template-columns:1fr 1fr}
+  .orders-editor{grid-column:span 2}
+  .lots-head{display:none}
+  .lot-editor{grid-template-columns:1fr 1fr auto}
+  .lot-editor input:nth-child(3){grid-column:span 2}
+  .key-row{flex-direction:column}
+  .key-row .btn{width:100%}
+  .order-input-row{flex-wrap:wrap}
+  .order-input-row input[class*="order-qty-"]{flex:1 1 130px}
+}
+@media(max-width:700px){
+  .quick-chips{flex-wrap:wrap;overflow:visible}
+  .qchip{padding:7px 11px;font-size:12.5px}
+  .order-type-field,.area-field{grid-column:span 2}
+  .order-input-row input[class*="order-input-"]{flex:1 1 120px}
+  .order-input-row input[class*="order-qty-"]{flex:1 1 110px}
+  #toggleFilters{padding:10px 12px;font-size:14px}
+}

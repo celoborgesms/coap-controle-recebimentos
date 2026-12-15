@@ -1,13 +1,21 @@
-/* COAP — Controle de Recebimentos v2.1
-   - Mobile redesenhado, categorias/chips rápidos, filtros recolhíveis
-   - Vários nºs de pedido por produto (item.orderNumbers + orderNumber legado)
-   - Excel com presets, colunas por categoria e 5 abas sem duplicar totais
-   - Notas agrupadas (1 NF = 1 cartão, com vários produtos dentro)
-   - Importação de XML com tela de conferência ANTES de salvar
-   - Lote/validade do XML (rastro + textos complementares)
-   - Pedido por produto: completo / parcial / sem pedido + nº
-   - Login com usuários; nuvem Supabase opcional (config.js)
-   - Modais da própria página (sem janelas do navegador)        */
+/* COAP — Controle de Recebimentos v2.2 (compacta)
+   - Lista enxuta estilo print: cartão fechado só com NF/empresa/data,
+     situação do pedido e etapa; produtos só ao clicar em "Ver produtos";
+     chave/valor/destinatário/conferência/histórico dentro de "Mais dados"
+   - Chips Todas / Falta pedido / Pedido parcial / Pedido completo
+     contando NOTAS; filtros avançados recolhidos em "Mais filtros"
+   - Editor compacto (Nota fiscal, Recebimento, Produtos) com campos
+     secundários em "Mais dados" sem apagar nada ao salvar; chave de
+     44 dígitos preenche NF, série e CNPJ sozinha
+   - Pedidos por produto com quantidade: item.orders=[{number,qty}]
+     sincronizado com orderNumbers/orderNumber legados
+   - Meu DANFE copia a chave ANTES de abrir meudanfe.com.br
+   - Excel em 1 clique (notas filtradas): Resumo, Produtos, Pedidos,
+     Notas; PDF direto e compacto, sem janela de opções
+   - Preserva: nuvem Supabase, login/papéis, áreas, cadastros/admin/
+     backup, importação XML com conferência, vários pedidos, sem pedido
+     só libera descarga com autorização de outra pessoa, faturamento
+     só com pedido, conferência paralela                            */
 "use strict";
 const $ = id => document.getElementById(id);
 const CFG = window.COAP_CONFIG || {};
@@ -33,8 +41,7 @@ let localUsers = [];       // modo local
 let cloudProfiles = [];    // nuvem
 let me = null;             // {id,name,email,role}
 let expanded = new Set();
-let quickExpiry = false;   // chip "Validade próxima" (≤ 90 dias, inclui vencidos)
-let quickConference = false; // chip "Aguardando conferência" (etapa paralela)
+let quickOrder = "";       // chip de situação do pedido: "" | "Falta pedido" | "Pedido parcial" | "Pedido completo"
 let importQueue = [];      // notas aguardando conferência
 
 /* ---------------- utilidades ---------------- */
@@ -53,6 +60,14 @@ function dateBR(v) {
 }
 function todayISO() { return new Date().toISOString().slice(0, 10); }
 function onlyDigits(s) { return String(s || "").replace(/\D/g, ""); }
+function parseAccessKey(key) {
+  // chave NF-e 44 dígitos: cUF(2) AAMM(4) CNPJ(14) mod(2) série(3) nNF(9) ...
+  const d = onlyDigits(key);
+  if (d.length !== 44) return null;
+  return {key: d, cnpj: d.slice(6, 20),
+    serie: String(parseInt(d.slice(22, 25), 10)),
+    nf: String(parseInt(d.slice(25, 34), 10))};
+}
 function formatDoc(s) {
   const d = onlyDigits(s);
   if (d.length === 14) return d.replace(/(\d{2})(\d{3})(\d{3})(\d{4})(\d{2})/, "$1.$2.$3/$4-$5");
@@ -123,20 +138,62 @@ function normalizeOrderNumbers(input) {
   }
   return out;
 }
-function itemOrderNumbers(item) {
-  if (!item || item.orderType === "sem") return [];
-  if (Array.isArray(item.orderNumbers) && item.orderNumbers.length)
-    return normalizeOrderNumbers(item.orderNumbers);
-  return normalizeOrderNumbers(item.orderNumber);
+function normalizeOrders(input) {
+  const seen = new Map();
+  for (const o of (Array.isArray(input) ? input : [])) {
+    if (!o) continue;
+    const number = String(o.number ?? "").trim();
+    if (!number) continue;
+    const qty = (o.qty === "" || o.qty == null) ? "" : num(o.qty);
+    const k = number.toLowerCase();
+    if (!seen.has(k) || (seen.get(k).qty === "" && qty !== ""))
+      seen.set(k, {number, qty});
+  }
+  return [...seen.values()];
 }
+function itemOrders(item) {
+  if (!item || item.orderType === "sem") return [];
+  const fromOrders = normalizeOrders(item.orders);
+  const nums = normalizeOrderNumbers(
+    Array.isArray(item.orderNumbers) && item.orderNumbers.length
+      ? item.orderNumbers : item.orderNumber);
+  if (nums.length) {
+    const qtyByNumber = new Map(fromOrders.map(o => [o.number.toLowerCase(), o.qty]));
+    return nums.map(number => ({number,
+      qty: qtyByNumber.has(number.toLowerCase())
+        ? qtyByNumber.get(number.toLowerCase()) : ""}));
+  }
+  return fromOrders;
+}
+function itemOrderNumbers(item) { return itemOrders(item).map(o => o.number); }
 const orderNumbersText = item => itemOrderNumbers(item).join(", ");
 function syncItemOrders(item) {
-  const nums = item.orderType === "sem" ? [] :
-    normalizeOrderNumbers(Array.isArray(item.orderNumbers) && item.orderNumbers.length
-      ? item.orderNumbers : item.orderNumber);
-  item.orderNumbers = nums;
-  item.orderNumber = nums.join(", ");
+  const orders = item.orderType === "sem" ? [] : itemOrders(item);
+  item.orders = orders;
+  item.orderNumbers = orders.map(o => o.number);
+  item.orderNumber = item.orderNumbers.join(", ");
   return item;
+}
+function itemOrderSituation(item) {
+  if (!item || item.orderType === "sem" || !itemOrderNumbers(item).length)
+    return "Falta pedido";
+  return item.orderType === "parcial" ? "Pedido parcial" : "Pedido completo";
+}
+/* Situação da NOTA (chips/Excel): falta em qualquer produto manda;
+   senão parcial; senão completo. Contagens somam o total de notas. */
+function noteOrderSituation(n) {
+  const sits = (n.items || []).map(itemOrderSituation);
+  if (!sits.length || sits.includes("Falta pedido")) return "Falta pedido";
+  if (sits.includes("Pedido parcial")) return "Pedido parcial";
+  return "Pedido completo";
+}
+/* Qtd. com pedido: soma das qtds informadas; completo sem qtd = total;
+   parcial sem qtd = null (em branco, não inventa). */
+function itemQtyWithOrder(item) {
+  if (itemOrderSituation(item) === "Falta pedido") return 0;
+  const informed = itemOrders(item).filter(o => o.qty !== "" && o.qty != null);
+  if (informed.length) return informed.reduce((sum, o) => sum + num(o.qty), 0);
+  return item.orderType === "completo" ? num(item.qty) : null;
 }
 function normalizeNoteOrders(note) {
   if (!note) return note;
@@ -251,7 +308,7 @@ function blankLot() { return {lot: "", qty: "", manufactured: "", expiry: ""}; }
 function blankItem() {
   return {id: uid(), product: "", productCode: "", ean: "", qty: 0, unit: "UN",
     received: 0, unitPrice: 0, totalPrice: 0, ncm: "", cfop: "", cest: "",
-    orderType: "sem", orderNumber: "", orderNumbers: [], orderItem: "", notes: "", lots: [blankLot()]};
+    orderType: "sem", orderNumber: "", orderNumbers: [], orders: [], orderItem: "", notes: "", lots: [blankLot()]};
 }
 function blankNote() {
   return {id: uid(), area, nf: "", serie: "", key: "", issued: todayISO(),
@@ -590,7 +647,8 @@ function parseNFeXML(xmlText, sourceName) {
       totalPrice: num(childText(prod, "vProd")),
       ncm: childText(prod, "NCM"), cfop: childText(prod, "CFOP"),
       cest: childText(prod, "CEST"),
-      orderNumber, orderNumbers, orderItem: childText(prod, "nItemPed"),
+      orderNumber, orderNumbers, orders: orderNumbers.map(number => ({number, qty: ""})),
+      orderItem: childText(prod, "nItemPed"),
       orderType: orderNumbers.length ? "completo" : "sem",
       notes: infAdProd, lots: []};
 
@@ -689,10 +747,8 @@ function filteredNotes() {
     (!ord || (n.items || []).some(i => i.orderType === ord)) &&
     (!ordNum || (n.items || []).some(i =>
       itemOrderNumbers(i).some(x => x.toLowerCase().includes(ordNum)))) &&
-    (!quickExpiry || (n.items || []).some(i => (i.lots || []).some(l =>
-      l.expiry && expiryDays(l.expiry) <= 90))) &&
+    (!quickOrder || noteOrderSituation(n) === quickOrder) &&
     (!fval("stageFilter") || noteStage(n).key === fval("stageFilter")) &&
-    (!quickConference || (!n.checkedBy && n.status !== "Cancelado")) &&
     (!from || !n.issued || n.issued >= from) &&
     (!to || !n.issued || n.issued <= to));
   return sortNotes(list, fval("sortBy"), fval("sortDir"));
@@ -721,57 +777,35 @@ function orderPill(i) {
     return `<span class="pill">${nums.length ? label + esc(nums.join(", ")) : "Pedido completo"}</span>`;
   if (i.orderType === "parcial")
     return `<span class="pill gold">Parcial${nums.length ? " · " + label.toLowerCase() + esc(nums.join(", ")) : ""}</span>`;
-  return `<span class="pill gray">Sem pedido</span>`;
+  return `<span class="pill bad">Falta pedido</span>`;
 }
 function orderChips(i) {
   const nums = itemOrderNumbers(i);
   if (i.orderType === "sem" || !nums.length)
-    return `<span class="order-chip sem">Sem pedido</span>`;
+    return `<span class="order-chip sem">Falta pedido</span>`;
   return nums.map(x =>
     `<span class="order-chip ${i.orderType === "parcial" ? "parcial" : ""}">Pedido ${esc(x)}</span>`).join("");
 }
 const QUICK_CHIPS = [
-  ["todas", "Todas"],
-  ["aguardando-autorizacao", "Aguard. autorização"],
-  ["pronta-descarga", "Pronta p/ descarga"],
-  ["aguardando-pedido", "Aguard. pedido"],
-  ["pronta-faturamento", "Pronta p/ faturar"],
-  ["faturada", "Entrada faturada"],
-  ["conferencia", "Aguard. conferência"],
-  ["validade", "Validade próxima"]];
-function quickChipCount(all, key) {
-  if (key === "todas") return all.length;
-  if (key === "conferencia")
-    return all.filter(n => !n.checkedBy && n.status !== "Cancelado").length;
-  if (key === "validade") return all.filter(n => (n.items || []).some(i =>
-    (i.lots || []).some(l => l.expiry && expiryDays(l.expiry) <= 90))).length;
-  return all.filter(n => noteStage(n).key === key).length;
-}
-function activeQuickChip() {
-  if (quickExpiry) return "validade";
-  if (quickConference) return "conferencia";
-  const st = fval("stageFilter");
-  return st || "todas";
-}
+  ["", "Todas"],
+  ["Falta pedido", "Falta pedido"],
+  ["Pedido parcial", "Pedido parcial"],
+  ["Pedido completo", "Pedido completo"]];
 function renderQuickChips(all) {
-  const active = activeQuickChip();
-  $("quickChips").innerHTML = QUICK_CHIPS.map(([key, label]) =>
-    `<button type="button" class="qchip ${["validade","aguardando-autorizacao"].includes(key) ? "warn" : ""} ${active === key ? "active" : ""}"
-       onclick="quickChip('${key}')" aria-pressed="${active === key}">${label}
-       <span class="n">${quickChipCount(all, key)}</span></button>`).join("");
+  $("quickChips").innerHTML = QUICK_CHIPS.map(([key, label]) => {
+    const count = key ? all.filter(n => noteOrderSituation(n) === key).length
+      : all.length;
+    const active = quickOrder === key;
+    return `<button type="button" class="qchip ${key === "Falta pedido" ? "warn" : ""} ${active ? "active" : ""}"
+       onclick="quickChip('${key}')" aria-pressed="${active}">${label}
+       <span class="n">(${count})</span></button>`;
+  }).join("");
 }
-window.quickChip = key => {
-  quickExpiry = key === "validade";
-  quickConference = key === "conferencia";
-  $("stageFilter").value =
-    ["todas","validade","conferencia"].includes(key) ? "" : key;
-  render();
-};
+window.quickChip = key => { quickOrder = key; render(); };
 const ADV_FILTER_IDS = ["supplierFilter","memberFilter","productFilter","orderFilter",
   "orderNumberFilter","statusFilter","authorizedFilter","stageFilter","from","to"];
 function activeFilterCount() {
-  return ADV_FILTER_IDS.filter(id => fval(id)).length +
-    (quickExpiry ? 1 : 0) + (quickConference ? 1 : 0);
+  return ADV_FILTER_IDS.filter(id => fval(id)).length;
 }
 function updateFilterBadge() {
   const n = activeFilterCount(), badge = $("filterBadge");
@@ -779,21 +813,19 @@ function updateFilterBadge() {
   badge.classList.toggle("hidden", !n);
 }
 
-function quickActionsHTML(n) {
-  const st = noteStage(n).key;
-  if (["cancelado"].includes(st)) return "";
-  const btns = [];
-  if (!n.dischargeReleasedAt && noteHasSemPedido(n) && !String(n.authorized || "").trim())
-    btns.push(`<button class="smallbtn primary-qa" onclick="openAuthorization('${n.id}')">Registrar autorização</button>`);
+/* No máximo UMA ação rápida primária no cartão: a próxima etapa do fluxo. */
+function primaryQuickActionHTML(n) {
+  if (!canEdit() || noteStage(n).key === "cancelado") return "";
+  if (!n.dischargeReleasedAt && noteHasSemPedido(n) &&
+      !String(n.authorized || "").trim())
+    return `<button class="smallbtn primary-qa" onclick="openAuthorization('${n.id}')">Registrar autorização</button>`;
   if (!n.dischargeReleasedAt)
-    btns.push(`<button class="smallbtn primary-qa" onclick="releaseDischarge('${n.id}')">Liberar descarga</button>`);
+    return `<button class="smallbtn primary-qa" onclick="releaseDischarge('${n.id}')">Liberar descarga</button>`;
   if (noteHasSemPedido(n))
-    btns.push(`<button class="smallbtn ${n.dischargeReleasedAt ? "primary-qa" : ""}" onclick="openInformOrders('${n.id}')">Informar pedido(s)</button>`);
-  if (n.dischargeReleasedAt && !noteHasSemPedido(n) && !n.entryBilledAt)
-    btns.push(`<button class="smallbtn primary-qa" onclick="markEntryBilled('${n.id}')">Marcar entrada faturada</button>`);
-  if (!n.checkedBy)
-    btns.push(`<button class="smallbtn" onclick="openConference('${n.id}')">Registrar conferência</button>`);
-  return btns.join("");
+    return `<button class="smallbtn primary-qa" onclick="openInformOrders('${n.id}')">Informar pedido(s)</button>`;
+  if (!n.entryBilledAt)
+    return `<button class="smallbtn primary-qa" onclick="markEntryBilled('${n.id}')">Marcar entrada faturada</button>`;
+  return "";
 }
 async function saveNoteQuick(n, msg) {
   normalizeNoteOrders(n);
@@ -954,6 +986,85 @@ window.openConference = id => {
   };
 };
 
+function situationPill(sit) {
+  const cls = sit === "Falta pedido" ? "bad" :
+    sit === "Pedido parcial" ? "gold" : "";
+  return `<span class="pill ${cls}">${esc(sit)}</span>`;
+}
+function itemRowHTML(i) {
+  const orders = itemOrders(i);
+  const orderText = orders.length
+    ? orders.map(o => `Pedido nº ${esc(o.number)}` +
+        (o.qty !== "" && o.qty != null ? ` (qtd. ${fmt(o.qty)})` : "")).join(" · ")
+    : "";
+  const lots = (i.lots && i.lots.length ? i.lots : [blankLot()]);
+  return `<div class="item-row">
+    <div class="item-title">${esc(i.product || "Produto sem nome")}
+      ${i.productCode ? `<span class="item-code">${esc(i.productCode)}</span>` : ""}</div>
+    <div class="item-line">${situationPill(itemOrderSituation(i))}
+      <span><b>${fmt(i.qty)} ${esc(i.unit || "")}</b>${orderText ? " · " + orderText : ""}</span></div>
+    ${lots.map(l => (l.lot || l.expiry || l.qty)
+      ? `<div class="lot-line ${expiryClass(l.expiry)}">Lote <b>${esc(l.lot || "não informado")}</b>
+          ${l.expiry ? `· Validade <b>${dateBR(l.expiry)}</b>` : "· Validade não informada"}
+          ${l.qty ? `· Qtd. do lote: ${fmt(num(l.qty))}` : ""}</div>`
+      : `<div class="lot-line">Lote/validade não informados</div>`).join("")}
+  </div>`;
+}
+function noteMoreDataHTML(n) {
+  const kv = (label, value) => value
+    ? `<div><span>${label}</span>${value}</div>` : "";
+  const itemExtra = (n.items || []).map(i => {
+    const parts = [
+      i.received ? `Recebido: ${fmt(i.received)} ${esc(i.unit || "")}` : "",
+      i.unitPrice ? `Valor unit.: ${money(i.unitPrice)}` : "",
+      i.totalPrice ? `Valor total: ${money(i.totalPrice)}` : "",
+      i.ncm ? `NCM ${esc(i.ncm)}` : "", i.cfop ? `CFOP ${esc(i.cfop)}` : "",
+      i.cest ? `CEST ${esc(i.cest)}` : "", i.ean ? `EAN ${esc(i.ean)}` : "",
+      ...(i.lots || []).filter(l => l.manufactured)
+        .map(l => `Fab. lote ${esc(l.lot || "")}: ${dateBR(l.manufactured)}`),
+      i.notes ? `Info. do produto: ${esc(i.notes)}` : ""].filter(Boolean);
+    return parts.length
+      ? `<div class="more-item"><b>${esc(i.product || "Produto")}</b> — ${parts.join(" · ")}</div>` : "";
+  }).join("");
+  return `<details class="more-data"><summary>Mais dados</summary>
+    <div class="more-grid">
+      ${n.key ? `<div class="more-key"><span>Chave de acesso</span>
+        <code>${esc(n.key)}</code>
+        <button class="smallbtn" onclick="copyKey('${n.id}')">${icon("copy")} Copiar chave</button></div>` : ""}
+      ${kv("Valor da nota", n.totalValue ? money(n.totalValue) : "")}
+      ${kv("Destinatário", esc(n.recipient || ""))}
+      ${kv("CNPJ/CPF destinatário", esc(formatDoc(n.recipientDoc)))}
+      ${kv("CNPJ/CPF fornecedor", esc(formatDoc(n.supplierDoc)))}
+      ${kv("Natureza da operação", esc(n.operation || ""))}
+      ${kv("Transportadora", esc(n.carrier || ""))}
+      ${kv("Volumes", esc(n.volumes || ""))}
+      ${kv("Descarga", n.dischargeReleasedAt
+        ? "Liberada em " + dateTimeBR(n.dischargeReleasedAt) +
+          (n.dischargeReleasedBy ? " por " + esc(n.dischargeReleasedBy) : "")
+        : "Não liberada")}
+      ${kv("Faturamento de entrada", n.entryBilledAt
+        ? dateTimeBR(n.entryBilledAt) +
+          (n.entryBilledBy ? " por " + esc(n.entryBilledBy) : "")
+        : "Não faturada")}
+      ${kv("Autorizado por", esc(n.authorized || ""))}
+      ${kv("Conferência", n.checkedBy
+        ? "Conferido por " + esc(n.checkedBy) +
+          (n.checkedAt ? " em " + dateTimeBR(n.checkedAt) : "")
+        : "Aguardando conferência")}
+      ${kv("Situação do recebimento", esc(noteStatus(n)))}
+      ${kv("Recebido em", n.receivedDate ? dateBR(n.receivedDate) : "")}
+    </div>
+    ${itemExtra}
+    ${n.notes ? `<div class="more-notes"><b>Observações:</b> ${esc(n.notes)}</div>` : ""}
+    ${canEdit() && !n.checkedBy
+      ? `<button class="smallbtn" style="margin-top:10px" onclick="openConference('${n.id}')">Registrar conferência</button>` : ""}
+    ${(n.history || []).length ? `<div class="history"><b>Histórico</b>
+      ${[...n.history].reverse().map(h =>
+        `<div>${dateTimeBR(h.at)} — ${esc(h.event)}${h.by ? " · " + esc(h.by) : ""}${h.detail ? " · " + esc(h.detail) : ""}</div>`).join("")}
+    </div>` : ""}
+  </details>`;
+}
+
 function render() {
   document.querySelectorAll("#mainTabs .tab").forEach(b =>
     b.classList.toggle("active", b.dataset.area === area));
@@ -963,126 +1074,93 @@ function render() {
   if (inAdmin) { renderAdmin(); return; }
 
   $("areaTitle").textContent = area === "cooperativa" ?
-    "Recebimentos da Cooperativa" : "Compras Particulares dos Cooperados";
+    "Notas e produtos recebidos" : "Compras Particulares dos Cooperados";
   $("areaDesc").textContent = area === "cooperativa" ?
-    "Notas emitidas para a cooperativa e conferência com pedidos." :
+    "Notas fiscais, lotes, validade e pedidos de compra." :
     "Notas emitidas em nome de cooperados para compras próprias.";
 
   const all = notes.filter(n => n.area === area);
-  const itemCount = all.reduce((s, n) => s + (n.items || []).length, 0);
-  const div = all.filter(n => noteStatus(n) === "Com divergência").length;
-  const stageCount = k => all.filter(n => noteStage(n).key === k).length;
-  $("metrics").innerHTML = [
-    ["Notas", all.length, ""],
-    ["Aguard. autorização", stageCount("aguardando-autorizacao"), "gold"],
-    ["Aguard. pedido", stageCount("aguardando-pedido"), "gold"],
-    ["Prontas p/ faturar", stageCount("pronta-faturamento"), ""],
-  ].map(([label, v, cls]) =>
-    `<div class="metric ${cls}"><small>${label}</small><strong>${v}</strong></div>`).join("") +
-    (div ? `<div class="metric red"><small>Divergência</small><strong>${div}</strong></div>` : "");
   renderQuickChips(all);
   updateFilterBadge();
 
   const list = filteredNotes();
-  $("resultCount").textContent =
-    `${list.length} nota(s) encontrada(s) · ${list.reduce((s, n) => s + n.items.length, 0)} produto(s) no total`;
+  $("resultCount").textContent = `${list.length} de ${all.length} notas`;
   $("empty").classList.toggle("hidden", list.length > 0);
 
   $("noteList").innerHTML = list.map(n => {
     const open = expanded.has(n.id);
-    const totalQty = n.items.map(i => `${fmt(i.qty)} ${esc(i.unit)}`).join(" · ");
+    const sit = noteOrderSituation(n);
+    const stage = noteStage(n);
+    const authLine = [
+      n.authorized ? `Autorizado a receber por ${esc(n.authorized)}` : "",
+      n.dischargeReleasedAt
+        ? `Descarregado em ${dateBR(String(n.dischargeReleasedAt).slice(0, 10))}` : ""
+    ].filter(Boolean).join(" · ");
     return `<article class="note">
       <div class="note-head">
         <div class="note-main">
-          <div class="note-title">NF ${esc(n.nf || "—")}${n.serie ? " · Série " + esc(n.serie) : ""}
-            ${stagePill(n)}
-            <span class="pill gray">${n.items.length} produto(s)</span></div>
-          <div class="note-sub"><b>${esc(n.supplier || "Fornecedor não informado")}</b>
-            → ${esc(n.recipient || "Destinatário não informado")}</div>
-          ${n.key ? `<div class="note-key">Chave: <code>${esc(n.key)}</code></div>` : ""}
-          <div class="note-orders">${[...new Map((n.items || []).flatMap(i =>
-            itemOrderNumbers(i).map(x => [x.toLowerCase(),
-              `<span class="order-chip ${i.orderType === "parcial" ? "parcial" : ""}">Pedido ${esc(x)}</span>`]))).values()].join("") ||
-            `<span class="order-chip sem">Sem pedido</span>`}</div>
+          <div class="note-title"><span>NF ${esc(n.nf || "—")}${n.serie ? "/" + esc(n.serie) : ""} · ${esc(n.supplier || "Empresa não informada")}</span>
+            <span class="note-date">${dateBR(n.issued) || ""}</span></div>
+          <div class="note-situation">${situationPill(sit)}
+            <span>${esc(STAGE_LABELS[stage.key] || stage.label)} · ${n.items.length} produto${n.items.length === 1 ? "" : "s"}</span></div>
+          ${authLine ? `<div class="note-auth">${authLine}</div>` : ""}
         </div>
-        <div class="note-meta">
-          <div><span>Emissão</span>${dateBR(n.issued) || "—"}</div>
-          <div><span>Valor</span>${money(n.totalValue)}</div>
-          <div><span>Descarga</span>${n.dischargeReleasedAt
-            ? "Liberada " + dateTimeBR(n.dischargeReleasedAt) +
-              (n.dischargeReleasedBy ? " por " + esc(n.dischargeReleasedBy) : "")
-            : "Não liberada"}</div>
-          <div><span>Faturamento de entrada</span>${n.entryBilledAt
-            ? dateTimeBR(n.entryBilledAt) +
-              (n.entryBilledBy ? " por " + esc(n.entryBilledBy) : "")
-            : "Não faturada"}</div>
-          <div><span>Autorizado por</span>${esc(n.authorized || "—")}</div>
-          <div><span>Conferência</span>${n.checkedBy
-            ? "Conferido por " + esc(n.checkedBy) +
-              (n.checkedAt ? " em " + dateTimeBR(n.checkedAt) : "")
-            : "Aguardando conferência"}</div>
-        </div>
-        ${canEdit() ? `<div class="note-actions quick-actions">${quickActionsHTML(n)}</div>` : ""}
         <div class="note-actions">
-          <button class="smallbtn" onclick="toggleNote('${n.id}')">${icon("chevron")} ${open ? "Ocultar produtos" : "Ver produtos"}</button>
-          ${n.key ? `<button class="smallbtn" onclick="copyKey('${n.id}')">${icon("copy")} Copiar chave</button>
-          <button class="smallbtn" onclick="openMeuDanfe('${n.id}')">${icon("doc")} Meu DANFE</button>` : ""}
+          <button class="smallbtn" onclick="toggleNote('${n.id}')">${icon("chevron")} ${open ? "Ocultar produtos" : `Ver produtos (${n.items.length})`}</button>
+          ${primaryQuickActionHTML(n)}
+          ${n.key ? `<button class="smallbtn" onclick="openMeuDanfe('${n.id}')">${icon("doc")} Meu DANFE</button>` : ""}
           ${canEdit() ? `<button class="smallbtn" onclick="editNote('${n.id}')">${icon("pencil")} Editar</button>
           <button class="smallbtn dangertext" onclick="deleteNote('${n.id}')">${icon("trash")} Excluir</button>` : ""}
         </div>
       </div>
       ${open ? `<div class="note-items">
-        <div class="muted" style="margin-top:8px">Quantidades da nota: ${totalQty}
-          ${n.carrier ? " · Transportadora: " + esc(n.carrier) : ""}
-          ${n.volumes ? " · Volumes: " + esc(n.volumes) : ""}
-          ${n.checkedBy ? " · Conferido por: " + esc(n.checkedBy) : ""}</div>
-        ${n.items.map(i => `<div class="item-row">
-          <div class="item-title">${esc(i.product || "Produto sem nome")} ${orderPill(i)}</div>
-          <div class="note-orders">${orderChips(i)}</div>
-          <div class="item-grid">
-            <div><span>Código</span>${esc(i.productCode || "—")}</div>
-            <div><span>Qtd. da NF</span>${fmt(i.qty)} ${esc(i.unit)}</div>
-            <div><span>Recebido</span>${fmt(i.received)} ${esc(i.unit)}</div>
-            <div><span>Valor unit.</span>${money(i.unitPrice)}</div>
-            <div><span>Valor total</span>${money(i.totalPrice)}</div>
-            <div><span>NCM / CFOP</span>${esc(i.ncm || "—")} / ${esc(i.cfop || "—")}</div>
-          </div>
-          <div class="lots">${(i.lots || []).map(l => `
-            <span class="lot-chip ${expiryClass(l.expiry)}">
-              Lote <b>${esc(l.lot || "não informado")}</b>
-              ${l.qty ? " · Qtd. lote: " + fmt(num(l.qty)) : ""}
-              ${l.manufactured ? " · Fab.: " + dateBR(l.manufactured) : ""}
-              ${l.expiry ? " · <b>Validade: " + dateBR(l.expiry) + "</b>" : " · Validade: não informada"}
-            </span>`).join("")}</div>
-          ${i.notes ? `<div class="muted" style="margin-top:7px">Info. do produto: ${esc(i.notes)}</div>` : ""}
-        </div>`).join("")}
-        ${n.notes ? `<div class="muted" style="margin-top:10px"><b>Informações complementares:</b> ${esc(n.notes)}</div>` : ""}
-        ${(n.history || []).length ? `<div class="history"><b>Histórico</b>
-          ${[...n.history].reverse().map(h =>
-            `<div>${dateTimeBR(h.at)} — ${esc(h.event)}${h.by ? " · " + esc(h.by) : ""}${h.detail ? " · " + esc(h.detail) : ""}</div>`).join("")}
-        </div>` : ""}
+        ${n.items.map(itemRowHTML).join("")}
+        ${noteMoreDataHTML(n)}
       </div>` : ""}
     </article>`;
   }).join("");
 }
 window.toggleNote = id => { expanded.has(id) ? expanded.delete(id) : expanded.add(id); render(); };
+async function copyText(text) {
+  try { await navigator.clipboard.writeText(text); return true; }
+  catch {
+    try {
+      const ta = document.createElement("textarea");
+      ta.value = text; ta.style.position = "fixed"; ta.style.opacity = "0";
+      document.body.appendChild(ta); ta.select();
+      const ok = document.execCommand("copy");
+      ta.remove(); return !!ok;
+    } catch { return false; }
+  }
+}
 window.copyKey = async id => {
   const n = notes.find(x => x.id === id);
   if (!n || !n.key) return;
-  try { await navigator.clipboard.writeText(n.key); toast("Chave de acesso copiada."); }
-  catch {
-    const ta = document.createElement("textarea");
-    ta.value = n.key; document.body.appendChild(ta); ta.select();
-    document.execCommand("copy"); ta.remove();
-    toast("Chave de acesso copiada.");
-  }
+  const ok = await copyText(onlyDigits(n.key));
+  toast(ok ? "Chave de acesso copiada."
+    : "Não consegui copiar automaticamente. Selecione a chave e copie manualmente.", !ok);
 };
-window.openMeuDanfe = async id => {
+/* Um toque: abre a aba em branco no clique (popup blocker não mata),
+   copia a chave e só depois navega para o Meu DANFE. */
+function openDanfeWithKey(key) {
+  const digits = onlyDigits(key);
+  if (!digits) {
+    toast("Esta nota não tem chave de acesso para copiar.", true);
+    return Promise.resolve(false);
+  }
+  const win = window.open("about:blank", "_blank");
+  if (win) { try { win.opener = null; } catch {} }
+  return copyText(digits).then(ok => {
+    toast(ok ? "Chave copiada, cole no campo e clique em Buscar."
+      : "Não consegui copiar a chave automaticamente. Copie a chave da nota e cole no Meu DANFE.", !ok);
+    if (win && !win.closed) win.location.href = "https://meudanfe.com.br/";
+    else window.open("https://meudanfe.com.br/", "_blank", "noopener");
+    return ok;
+  });
+}
+window.openMeuDanfe = id => {
   const n = notes.find(x => x.id === id);
-  if (!n || !n.key) return;
-  await window.copyKey(id);
-  toast("Chave copiada. Cole no campo do Meu DANFE e clique em Buscar.");
-  window.open("https://meudanfe.com.br/", "_blank", "noopener");
+  if (n) openDanfeWithKey(n.key);
 };
 window.deleteNote = async id => {
   const n = notes.find(x => x.id === id);
@@ -1109,7 +1187,7 @@ $("clearFilters").onclick = () => {
   ["q","supplierFilter","memberFilter","productFilter","authorizedFilter","statusFilter",
    "orderFilter","orderNumberFilter","stageFilter","from","to"].forEach(id => $(id).value = "");
   $("sortBy").value = "issued"; $("sortDir").value = "desc";
-  quickExpiry = false; quickConference = false;
+  quickOrder = "";
   render();
 };
 function setFiltersOpen(open) {
@@ -1118,15 +1196,17 @@ function setFiltersOpen(open) {
 }
 $("toggleFilters").onclick = () =>
   setFiltersOpen(document.body.classList.contains("filters-closed"));
-setFiltersOpen(!window.matchMedia("(max-width: 700px)").matches);
+setFiltersOpen(false); // filtros avançados recolhidos; chips e busca visíveis
 
 /* ---------------- editor da nota (importação, nova e edição) ----------------
    A importação NUNCA salva direto: abre esta tela de conferência,
    a pessoa preenche recebimento/pedido/autorizador e só então salva. */
 let editing = null;      // nota sendo editada/conferida (cópia)
 let editingMode = "";    // "import" | "new" | "edit"
-const NOTE_FIELDS = ["nf","serie","key","issued","supplier","supplierDoc","recipient",
-  "recipientDoc","operation","totalValue","receivedDate","checkedBy","authorized",
+const NOTE_FIELDS = ["nf","serie","key","issued","supplier","supplierDoc","supplierIE",
+  "supplierAddress","recipient","recipientDoc","recipientIE","recipientAddress",
+  "operation","totalValue","productsValue","discount","freight","carrier","volumes",
+  "protocol","authorizedAt","purchaseOrder","receivedDate","checkedBy","authorized",
   "dischargeReleasedBy","entryBilledBy","status","notes"];
 const toLocalInput = v => v ? String(v).slice(0, 16) : "";
 const nowLocalInput = () => {
@@ -1144,17 +1224,27 @@ function fieldHTML(label, id, value, opts = {}) {
       ${opts.placeholder ? `placeholder="${esc(opts.placeholder)}"` : ""}
       ${opts.list ? `list="${opts.list}"` : ""}></div>`;
 }
-function orderInputsHTML(item, idx) {
-  const nums = itemOrderNumbers(item);
-  const list = nums.length ? nums : [""];
-  return list.map((x, oi) => `
+function orderRowsHTML(pairs, idx) {
+  const list = pairs.length ? pairs : [{number: "", qty: ""}];
+  return list.map((o, oi) => `
     <div class="order-input-row">
-      <input class="order-input-${idx}" value="${esc(x)}" inputmode="text"
-        placeholder="${item.orderType === "sem" ? "Sem pedido" : "Ex.: 00123"}"
-        aria-label="Número do pedido ${oi + 1} do produto ${idx + 1}">
+      <input class="order-input-${idx}" value="${esc(o.number)}" inputmode="text"
+        placeholder="Ex.: 00123" aria-label="Número do pedido ${oi + 1} do produto ${idx + 1}">
+      <input class="order-qty-${idx}" value="${esc(o.qty ?? "")}" type="number"
+        step="any" min="0" placeholder="Qtd. neste pedido"
+        aria-label="Quantidade neste pedido ${oi + 1} do produto ${idx + 1}">
       ${list.length > 1 ? `<button type="button" class="smallbtn order-remove"
         onclick="removeOrderEditor(${idx},${oi})" aria-label="Remover este pedido">✕</button>` : ""}
     </div>`).join("");
+}
+function orderInputsHTML(item, idx) {
+  return orderRowsHTML(itemOrders(item), idx);
+}
+function readOrderRows(idx) {
+  const nums = [...document.querySelectorAll(`.order-input-${idx}`)];
+  const qtys = [...document.querySelectorAll(`.order-qty-${idx}`)];
+  return nums.map((el, oi) => ({number: el.value,
+    qty: qtys[oi] ? qtys[oi].value.trim() : ""}));
 }
 function itemEditorHTML(item, idx) {
   const units = ["L","ML","KG","G","SC","UN","CX","BD","GL","Outro"];
@@ -1162,47 +1252,62 @@ function itemEditorHTML(item, idx) {
     <div class="item-editor-head"><strong>Produto ${idx + 1}</strong>
       <button type="button" class="smallbtn dangertext" onclick="removeItemEditor(${idx})">Remover produto</button></div>
     <div class="formgrid">
-      ${fieldHTML("Produto / defensivo", `it_product_${idx}`, item.product, {style: "grid-column:span 2"})}
-      ${fieldHTML("Código", `it_productCode_${idx}`, item.productCode)}
-      <div class="field"><label>Pedido deste produto</label>
-        <select id="it_orderType_${idx}" onchange="toggleOrderNumber(${idx})">
-          <option value="completo" ${item.orderType === "completo" ? "selected" : ""}>Pedido completo</option>
-          <option value="parcial" ${item.orderType === "parcial" ? "selected" : ""}>Pedido parcial</option>
-          <option value="sem" ${item.orderType === "sem" ? "selected" : ""}>Sem pedido</option>
-        </select></div>
-      <div class="orders-editor" id="ordersBox_${idx}">
-        <div class="field"><label>Nº(s) do pedido deste produto</label></div>
-        <div id="orderInputs_${idx}">${orderInputsHTML(item, idx)}</div>
-        <button type="button" class="smallbtn add-order-btn" id="addOrderBtn_${idx}"
-          onclick="addOrderEditor(${idx})">+ Adicionar outro pedido</button>
-        <div class="orders-hint">Um produto pode ter mais de um pedido. Também pode colar vários
-          separados por vírgula, ex.: 00123, 00124.</div>
-      </div>
-      ${fieldHTML("Quantidade da NF", `it_qty_${idx}`, item.qty, {type: "number", step: "any", min: 0})}
+      ${fieldHTML("Produto", `it_product_${idx}`, item.product, {style: "grid-column:span 2"})}
+      ${fieldHTML("Código", `it_productCode_${idx}`, item.productCode, {placeholder: "Opcional"})}
+      ${fieldHTML("Quantidade", `it_qty_${idx}`, item.qty, {type: "number", step: "any", min: 0})}
       <div class="field"><label>Unidade</label><select id="it_unit_${idx}">
         ${units.map(u => `<option ${item.unit === u ? "selected" : ""}>${u}</option>`).join("")}
         ${units.includes(item.unit) ? "" : `<option selected>${esc(item.unit)}</option>`}
       </select></div>
-      ${fieldHTML("Quantidade recebida", `it_received_${idx}`, item.received, {type: "number", step: "any", min: 0})}
-      ${fieldHTML("Valor unitário (R$)", `it_unitPrice_${idx}`, item.unitPrice, {type: "number", step: "any", min: 0})}
-      ${fieldHTML("Valor total (R$)", `it_totalPrice_${idx}`, item.totalPrice, {type: "number", step: "any", min: 0})}
-      ${fieldHTML("NCM", `it_ncm_${idx}`, item.ncm)}
-      ${fieldHTML("CFOP", `it_cfop_${idx}`, item.cfop)}
     </div>
-    <div class="section-title" style="font-size:13px;margin:14px 0 8px">Lotes e validade</div>
-    <div id="lots_${idx}">${item.lots.map((l, li) => lotEditorHTML(idx, li, l)).join("")}</div>
-    <button type="button" class="smallbtn" onclick="addLotEditor(${idx})">+ Adicionar lote</button>
-    <div class="field" style="margin-top:12px"><label>Informações adicionais do produto (do XML)</label>
-      <textarea id="it_notes_${idx}">${esc(item.notes || "")}</textarea></div>
+    <div class="lots-editor">
+      <div class="lots-head"><span>Lote</span><span>Validade</span><span>Qtd. do lote</span><span></span></div>
+      <div id="lots_${idx}">${item.lots.map((l, li) => lotEditorHTML(idx, li, l)).join("")}</div>
+      <button type="button" class="smallbtn" onclick="addLotEditor(${idx})">+ Adicionar lote</button>
+    </div>
+    <div class="formgrid" style="margin-top:10px">
+      <div class="field order-type-field"><label>Situação do pedido</label>
+        <select id="it_orderType_${idx}" onchange="toggleOrderNumber(${idx})">
+          <option value="sem" ${item.orderType === "sem" ? "selected" : ""}>Falta pedido</option>
+          <option value="parcial" ${item.orderType === "parcial" ? "selected" : ""}>Pedido parcial</option>
+          <option value="completo" ${item.orderType === "completo" ? "selected" : ""}>Pedido completo</option>
+        </select></div>
+      <div class="orders-editor" id="ordersBox_${idx}">
+        <div class="field"><label>Nº do pedido · Qtd. neste pedido</label></div>
+        <div id="orderInputs_${idx}">${orderInputsHTML(item, idx)}</div>
+        <button type="button" class="smallbtn add-order-btn" id="addOrderBtn_${idx}"
+          onclick="addOrderEditor(${idx})">+ Adicionar outro pedido</button>
+      </div>
+    </div>
+    <details class="more-data item-more"><summary>Mais dados do produto</summary>
+      <div class="formgrid">
+        ${fieldHTML("Quantidade recebida", `it_received_${idx}`, item.received, {type: "number", step: "any", min: 0})}
+        ${fieldHTML("Valor unitário (R$)", `it_unitPrice_${idx}`, item.unitPrice, {type: "number", step: "any", min: 0})}
+        ${fieldHTML("Valor total (R$)", `it_totalPrice_${idx}`, item.totalPrice, {type: "number", step: "any", min: 0})}
+        ${fieldHTML("NCM", `it_ncm_${idx}`, item.ncm)}
+        ${fieldHTML("CFOP", `it_cfop_${idx}`, item.cfop)}
+        ${fieldHTML("CEST", `it_cest_${idx}`, item.cest)}
+        ${fieldHTML("EAN", `it_ean_${idx}`, item.ean)}
+        ${fieldHTML("Item do pedido", `it_orderItem_${idx}`, item.orderItem)}
+        ${item.lots.map((l, li) =>
+          fieldHTML(`Fabricação do lote ${li + 1}`, `lot_manufactured_${idx}_${li}`,
+            l.manufactured, {type: "date"})).join("")}
+      </div>
+      <div class="field" style="margin-top:10px"><label>Informações adicionais do produto (do XML)</label>
+        <textarea id="it_notes_${idx}">${esc(item.notes || "")}</textarea></div>
+    </details>
   </div>`;
 }
 function lotEditorHTML(idx, li, lot) {
   return `<div class="lot-editor" data-lot="${li}">
-    ${fieldHTML("Lote", `lot_lot_${idx}_${li}`, lot.lot, {placeholder: "Ex.: ABC123"})}
-    ${fieldHTML("Qtd. do lote", `lot_qty_${idx}_${li}`, lot.qty, {type: "number", step: "any", min: 0})}
-    ${fieldHTML("Fabricação", `lot_manufactured_${idx}_${li}`, lot.manufactured, {type: "date"})}
-    ${fieldHTML("Validade", `lot_expiry_${idx}_${li}`, lot.expiry, {type: "date"})}
-    <button type="button" class="smallbtn dangertext" onclick="removeLotEditor(${idx},${li})">✕</button>
+    <input id="lot_lot_${idx}_${li}" value="${esc(lot.lot || "")}"
+      placeholder="Lote" aria-label="Lote">
+    <input id="lot_expiry_${idx}_${li}" value="${esc(lot.expiry || "")}"
+      type="date" aria-label="Validade do lote">
+    <input id="lot_qty_${idx}_${li}" value="${esc(lot.qty ?? "")}" type="number"
+      step="any" min="0" placeholder="Qtd. do lote (opcional)" aria-label="Quantidade do lote">
+    <button type="button" class="smallbtn dangertext" onclick="removeLotEditor(${idx},${li})"
+      aria-label="Remover lote">✕</button>
   </div>`;
 }
 function collectEditor() {
@@ -1213,18 +1318,23 @@ function collectEditor() {
     if (el) n[f] = el.value.trim();
   }
   n.key = onlyDigits(n.key);
-  n.totalValue = num(n.totalValue);
-  const stageField = (checkId, atId, byField) => {
-    const chk = $(checkId), at = $(atId);
+  for (const f of ["totalValue","productsValue","discount","freight"])
+    n[f] = num(n[f]);
+  const stageDate = (checkId, dateId, atField, byField) => {
+    const chk = $(checkId), dateEl = $(dateId);
     if (!chk) return;
     if (chk.checked) {
-      n[byField.replace("By", "At")] = at && at.value
-        ? new Date(at.value).toISOString() : new Date().toISOString();
+      const prevTime = String(n[atField] || "").slice(11, 19);
+      n[atField] = dateEl && dateEl.value
+        ? dateEl.value + "T" + (prevTime || "12:00:00")
+        : (n[atField] || new Date().toISOString());
       if (!n[byField]) n[byField] = me ? me.name : "";
-    } else { n[byField.replace("By", "At")] = ""; n[byField] = ""; }
+    } else { n[atField] = ""; n[byField] = ""; }
   };
-  stageField("nf_dischargeCheck", "nf_dischargeReleasedAt", "dischargeReleasedBy");
-  stageField("nf_billedCheck", "nf_entryBilledAt", "entryBilledBy");
+  stageDate("nf_dischargeCheck", "nf_dischargeDate",
+    "dischargeReleasedAt", "dischargeReleasedBy");
+  stageDate("nf_billedCheck", "nf_billedDate",
+    "entryBilledAt", "entryBilledBy");
   const authAt = $("nf_authorizationRegisteredAt");
   if (authAt) n.authorizationRegisteredAt = n.authorized
     ? (authAt.value ? authAt.value + "T12:00:00" : n.authorizationRegisteredAt || "")
@@ -1243,13 +1353,20 @@ function collectEditor() {
         manufactured: gv("manufactured"), expiry: gv("expiry")});
     });
     const orderType = get("orderType") || "sem";
-    const orderNumbers = orderType === "sem" ? [] : normalizeOrderNumbers(
-      [...document.querySelectorAll(`.order-input-${idx}`)].map(el => el.value));
+    const rawOrders = [];
+    for (const row of readOrderRows(idx)) {
+      const nums = normalizeOrderNumbers(row.number);
+      nums.forEach(number => rawOrders.push(
+        {number, qty: nums.length === 1 && row.qty !== "" ? num(row.qty) : ""}));
+    }
+    const orders = orderType === "sem" ? [] : normalizeOrders(rawOrders);
+    const orderNumbers = orders.map(o => o.number);
     return {...old, product: get("product"), productCode: get("productCode"),
-      orderType, orderNumbers, orderNumber: orderNumbers.join(", "),
+      orderType, orders, orderNumbers, orderNumber: orderNumbers.join(", "),
       qty: num(get("qty")), unit: get("unit") || "UN", received: num(get("received")),
       unitPrice: num(get("unitPrice")), totalPrice: num(get("totalPrice")),
-      ncm: get("ncm"), cfop: get("cfop"), notes: get("notes"),
+      ncm: get("ncm"), cfop: get("cfop"), cest: get("cest"), ean: get("ean"),
+      orderItem: get("orderItem"), notes: get("notes"),
       lots: lots.length ? lots : [blankLot()]};
   });
   return n;
@@ -1266,10 +1383,8 @@ window.toggleOrderNumber = idx => {
   const type = $(`it_orderType_${idx}`);
   if (!type) return;
   const sem = type.value === "sem";
-  document.querySelectorAll(`.order-input-${idx}`).forEach(el => {
-    el.disabled = sem;
-    el.placeholder = sem ? "Sem pedido" : "Ex.: 00123";
-  });
+  document.querySelectorAll(`.order-input-${idx}, .order-qty-${idx}`)
+    .forEach(el => { el.disabled = sem; });
   const add = $(`addOrderBtn_${idx}`);
   if (add) add.disabled = sem;
   const box = $(`ordersBox_${idx}`);
@@ -1277,33 +1392,18 @@ window.toggleOrderNumber = idx => {
 };
 window.addOrderEditor = idx => {
   const type = $(`it_orderType_${idx}`);
-  if (type && type.value === "sem") type.value = "completo";
-  const values = [...document.querySelectorAll(`.order-input-${idx}`)]
-    .map(el => el.value);
-  values.push("");
-  $(`orderInputs_${idx}`).innerHTML = values.map((x, oi) => `
-    <div class="order-input-row">
-      <input class="order-input-${idx}" value="${esc(x)}"
-        placeholder="Ex.: 00123" aria-label="Número do pedido ${oi + 1} do produto ${idx + 1}">
-      <button type="button" class="smallbtn order-remove"
-        onclick="removeOrderEditor(${idx},${oi})" aria-label="Remover este pedido">✕</button>
-    </div>`).join("");
+  if (type && type.value === "sem") type.value = "parcial";
+  const pairs = readOrderRows(idx);
+  pairs.push({number: "", qty: ""});
+  $(`orderInputs_${idx}`).innerHTML = orderRowsHTML(pairs, idx);
   toggleOrderNumber(idx);
   const all = document.querySelectorAll(`.order-input-${idx}`);
   if (all.length) all[all.length - 1].focus();
 };
 window.removeOrderEditor = (idx, oi) => {
-  const values = [...document.querySelectorAll(`.order-input-${idx}`)]
-    .map(el => el.value);
-  values.splice(oi, 1);
-  if (!values.length) values.push("");
-  $(`orderInputs_${idx}`).innerHTML = values.map((x, i2) => `
-    <div class="order-input-row">
-      <input class="order-input-${idx}" value="${esc(x)}"
-        placeholder="Ex.: 00123" aria-label="Número do pedido ${i2 + 1} do produto ${idx + 1}">
-      ${values.length > 1 ? `<button type="button" class="smallbtn order-remove"
-        onclick="removeOrderEditor(${idx},${i2})" aria-label="Remover este pedido">✕</button>` : ""}
-    </div>`).join("");
+  const pairs = readOrderRows(idx);
+  pairs.splice(oi, 1);
+  $(`orderInputs_${idx}`).innerHTML = orderRowsHTML(pairs, idx);
   toggleOrderNumber(idx);
 };
 window.addLotEditor = idx => {
@@ -1375,11 +1475,11 @@ function applyNoteOrders(mode) {
   for (const item of editing.items) {
     const cur = itemOrderNumbers(item);
     if (mode === "empty" && cur.length) continue;
-    item.orderNumbers = mode === "add"
-      ? normalizeOrderNumbers([...cur, ...chosen]) : [...chosen];
-    item.orderNumber = item.orderNumbers.join(", ");
     if (typeChoice !== "manter") item.orderType = typeChoice;
     else if (item.orderType === "sem") item.orderType = "completo";
+    item.orderNumbers = mode === "add"
+      ? normalizeOrderNumbers([...cur, ...chosen]) : [...chosen];
+    syncItemOrders(item); // mantém a qtd. dos pedidos que já existiam
   }
   refreshEditorItems(true);   // não reler o DOM antigo (apagaria os números aplicados)
   toast(`Pedido(s) ${chosen.join(", ")} aplicado(s) aos produtos. Confira abaixo e salve a nota.`);
@@ -1392,97 +1492,109 @@ window.cancelApplyOrders = () => {
 
 function openNoteEditor(note, mode) {
   editing = JSON.parse(JSON.stringify(note));
+  normalizeNoteOrders(editing);
   editingMode = mode;
   const duplicate = editing.key && notes.some(n => n.key === editing.key && n.id !== editing.id);
   const titles = {import: "Conferir nota importada antes de salvar",
-    new: "Nova nota fiscal", edit: `Editar NF ${editing.nf || ""}`};
+    new: "Registrar nota", edit: `Editar NF ${editing.nf || ""}`};
   const queueInfo = mode === "import" && importQueue.length
     ? `<div class="infobox">Nota ${importQueue.done + 1} de ${importQueue.total} do lote de XMLs. Confira, preencha o recebimento e o pedido de cada produto, e clique em <b>Salvar nota</b>. Nada é gravado antes disso.</div>` : "";
   openModal(titles[mode], `
     ${queueInfo}
     ${duplicate ? `<div class="warnbox"><b>Atenção:</b> já existe uma nota salva com esta <b>chave de acesso</b>. Se salvar, ela será atualizada com os dados desta tela (não duplica).</div>` : ""}
-    <div class="section-title">1 · Nota e pedido(s)</div>
+    <div class="section-title">Nota fiscal</div>
     <div class="formgrid">
+      <div class="field" style="grid-column:span 2"><label>Chave de acesso (44 dígitos)</label>
+        <div class="key-row">
+          <input id="nf_key" value="${esc(editing.key || "")}" maxlength="60"
+            placeholder="Cole ou digite a chave" inputmode="numeric">
+          <button type="button" class="btn secondary small ${editing.key ? "" : "hidden"}"
+            id="danfeEditorBtn">${icon("doc")} Meu DANFE</button>
+        </div>
+        <span class="field-hint">Ao colar a chave, NF, série e CNPJ preenchem sozinhos.
+          O Meu DANFE copia a chave antes de abrir o site.</span></div>
       ${fieldHTML("Número da NF", "nf_nf", editing.nf)}
       ${fieldHTML("Série", "nf_serie", editing.serie)}
-      <div class="field"><label>Área</label><select id="nf_area">
-        <option value="cooperativa" ${editing.area === "cooperativa" ? "selected" : ""}>Recebimentos da Cooperativa</option>
+      ${fieldHTML("Data da nota", "nf_issued", editing.issued, {type: "date"})}
+      ${fieldHTML("CNPJ do emitente", "nf_supplierDoc", formatDoc(editing.supplierDoc), {placeholder: "Opcional"})}
+      ${fieldHTML("Empresa emissora", "nf_supplier", editing.supplier, {style: "grid-column:span 2"})}
+      <div class="field area-field"><label>Área</label><select id="nf_area">
+        <option value="cooperativa" ${editing.area === "cooperativa" ? "selected" : ""}>Cooperativa</option>
         <option value="particular" ${editing.area === "particular" ? "selected" : ""}>Compras Particulares</option>
       </select></div>
-      ${fieldHTML("Data de emissão", "nf_issued", editing.issued, {type: "date"})}
-      ${fieldHTML("Chave de acesso (44 dígitos)", "nf_key", editing.key, {maxlength: 60, style: "grid-column:span 2"})}
-      ${fieldHTML("Valor total da nota (R$)", "nf_totalValue", editing.totalValue, {type: "number", step: "any", min: 0})}
-      ${fieldHTML("Natureza da operação", "nf_operation", editing.operation)}
-      ${fieldHTML("Fornecedor", "nf_supplier", editing.supplier, {style: "grid-column:span 2"})}
-      ${fieldHTML("CNPJ/CPF fornecedor", "nf_supplierDoc", formatDoc(editing.supplierDoc))}
-      ${fieldHTML("Destinatário / Cooperado", "nf_recipient", editing.recipient, {style: "grid-column:span 2"})}
-      ${fieldHTML("CNPJ/CPF destinatário", "nf_recipientDoc", formatDoc(editing.recipientDoc))}
     </div>
-    <div class="note-orders-box">
-      <h4>Pedidos desta nota</h4>
-      <div class="muted">Criou o pedido? Informe o(s) número(s) uma vez e aplique a todos os
-        produtos. Se for mais de um pedido, separe por vírgula. Depois você ainda pode
-        ajustar produto por produto abaixo.</div>
-      <div class="note-orders-row">
-        <div class="field"><label>Nº(s) do pedido</label>
-          <input id="noteOrdersInput" value="${esc(commonOrderNumbers(editing))}"
-            placeholder="Ex.: 00123 ou 00123, 00124"></div>
-        <div class="field type"><label>Tipo ao aplicar</label>
-          <select id="noteOrdersType">
-            <option value="completo">Pedido completo</option>
-            <option value="parcial">Pedido parcial</option>
-            <option value="manter">Manter o tipo atual</option>
-          </select></div>
-        <button type="button" class="btn" id="applyNoteOrdersBtn">Aplicar a todos os produtos</button>
-      </div>
-      <div id="applyChoice"></div>
-    </div>
-    <div class="section-title">2 · Descarga e autorização</div>
-    <p class="muted" style="margin-top:-4px">Com pedido, libera direto. <b>Sem pedido</b>,
-      só libera com autorização de <b>outra pessoa</b>.</p>
+    <div class="section-title">Recebimento</div>
     <div class="formgrid">
-      <div class="field"><label>Descarga</label>
-        <label class="checkline"><input type="checkbox" id="nf_dischargeCheck"
-          ${editing.dischargeReleasedAt ? "checked" : ""}> Descarga liberada</label></div>
-      ${fieldHTML("Data/hora da liberação", "nf_dischargeReleasedAt",
-        toLocalInput(editing.dischargeReleasedAt), {type: "datetime-local"})}
-      ${fieldHTML("Liberado por", "nf_dischargeReleasedBy", editing.dischargeReleasedBy,
-        {placeholder: me ? me.name : ""})}
-      ${fieldHTML("Autorizado por (obrigatório sem pedido)", "nf_authorized", editing.authorized,
+      ${fieldHTML("Autorizado a receber por", "nf_authorized", editing.authorized,
         {list: "authorizedNamesList", placeholder: "Nome de outra pessoa"})}
       <datalist id="authorizedNamesList">${people.map(p => `<option value="${esc(p)}">`).join("")}</datalist>
       ${fieldHTML("Data da autorização", "nf_authorizationRegisteredAt",
         String(editing.authorizationRegisteredAt || "").slice(0, 10), {type: "date"})}
-    </div>
-    <div class="section-title">3 · Faturamento de entrada</div>
-    <div class="formgrid">
+      <div class="field"><label>Descarga</label>
+        <label class="checkline"><input type="checkbox" id="nf_dischargeCheck"
+          ${editing.dischargeReleasedAt ? "checked" : ""}> Descarga liberada</label></div>
+      ${fieldHTML("Data da descarga", "nf_dischargeDate",
+        String(editing.dischargeReleasedAt || "").slice(0, 10), {type: "date"})}
       <div class="field"><label>Entrada</label>
         <label class="checkline"><input type="checkbox" id="nf_billedCheck"
           ${editing.entryBilledAt ? "checked" : ""}> Entrada faturada</label></div>
-      ${fieldHTML("Data/hora do faturamento", "nf_entryBilledAt",
-        toLocalInput(editing.entryBilledAt), {type: "datetime-local"})}
-      ${fieldHTML("Faturado por", "nf_entryBilledBy", editing.entryBilledBy,
-        {placeholder: me ? me.name : ""})}
+      ${fieldHTML("Data do faturamento", "nf_billedDate",
+        String(editing.entryBilledAt || "").slice(0, 10), {type: "date"})}
     </div>
-    <div class="section-title">4 · Conferência e recebimento (outra pessoa)</div>
-    <p class="muted" style="margin-top:-4px">Paralela ao seu fluxo: não trava descarga,
-      pedido nem faturamento.</p>
-    <div class="formgrid">
-      ${fieldHTML("Data efetiva de recebimento", "nf_receivedDate", editing.receivedDate, {type: "date"})}
-      ${fieldHTML("Conferido por", "nf_checkedBy", editing.checkedBy)}
-      ${fieldHTML("Data da conferência", "nf_checkedAt",
-        String(editing.checkedAt || "").slice(0, 10), {type: "date"})}
-      <div class="field"><label>Situação do recebimento</label><select id="nf_status">
-        ${["Aguardando recebimento","Recebimento parcial","Recebimento completo","Com divergência","Cancelado"]
-          .map(s => `<option ${editing.status === s ? "selected" : ""}>${s}</option>`).join("")}
-      </select></div>
+    <p class="muted" style="margin:6px 0 0">Com pedido, libera direto. <b>Sem pedido</b>,
+      só libera com autorização de <b>outra pessoa</b>; faturar só com pedido.</p>
+    <div class="field" style="margin-top:10px"><label>Observações</label>
+      <textarea id="nf_notes" placeholder="Opcional">${esc(editing.notes || "")}</textarea></div>
+    <div class="section-title">Produtos da nota (${editing.items.length})</div>
+    <div class="note-orders-box">
+      <div class="note-orders-row" style="margin-top:0">
+        <div class="field"><label>Aplicar pedido(s) a todos os produtos</label>
+          <input id="noteOrdersInput" value="${esc(commonOrderNumbers(editing))}"
+            placeholder="Ex.: 00123 ou 00123, 00124"></div>
+        <div class="field type"><label>Situação</label>
+          <select id="noteOrdersType">
+            <option value="completo">Pedido completo</option>
+            <option value="parcial">Pedido parcial</option>
+            <option value="manter">Manter a atual</option>
+          </select></div>
+        <button type="button" class="btn secondary" id="applyNoteOrdersBtn">Aplicar a todos</button>
+      </div>
+      <div id="applyChoice"></div>
     </div>
-    <div class="section-title">5 · Produtos da nota (${editing.items.length}) — pedido é por produto</div>
-    <p class="muted" style="margin-top:-4px">Cada defensivo pode ter <b>pedido completo</b>, <b>pedido parcial</b> (informe o nº) ou <b>sem pedido</b> — e mais de um número de pedido — mesmo dentro da mesma NF.</p>
     <div id="itemsEditor">${editing.items.map((it, i) => itemEditorHTML(it, i)).join("")}</div>
-    <button type="button" class="btn secondary small" onclick="addItemEditor()">+ Adicionar produto</button>
-    <div class="field" style="margin-top:16px"><label>Observações / informações complementares</label>
-      <textarea id="nf_notes">${esc(editing.notes || "")}</textarea></div>
+    <button type="button" class="btn secondary small" onclick="addItemEditor()">Adicionar produto</button>
+    <details class="more-data" style="margin-top:14px"><summary>Mais dados da nota</summary>
+      <div class="formgrid">
+        ${fieldHTML("Valor total da nota (R$)", "nf_totalValue", editing.totalValue, {type: "number", step: "any", min: 0})}
+        ${fieldHTML("Natureza da operação", "nf_operation", editing.operation)}
+        ${fieldHTML("Destinatário / Cooperado", "nf_recipient", editing.recipient, {style: "grid-column:span 2"})}
+        ${fieldHTML("CNPJ/CPF destinatário", "nf_recipientDoc", formatDoc(editing.recipientDoc))}
+        ${fieldHTML("IE destinatário", "nf_recipientIE", editing.recipientIE)}
+        ${fieldHTML("Endereço destinatário", "nf_recipientAddress", editing.recipientAddress, {style: "grid-column:span 2"})}
+        ${fieldHTML("IE fornecedor", "nf_supplierIE", editing.supplierIE)}
+        ${fieldHTML("Endereço fornecedor", "nf_supplierAddress", editing.supplierAddress, {style: "grid-column:span 2"})}
+        ${fieldHTML("Valor dos produtos (R$)", "nf_productsValue", editing.productsValue, {type: "number", step: "any", min: 0})}
+        ${fieldHTML("Desconto (R$)", "nf_discount", editing.discount, {type: "number", step: "any", min: 0})}
+        ${fieldHTML("Frete (R$)", "nf_freight", editing.freight, {type: "number", step: "any", min: 0})}
+        ${fieldHTML("Transportadora", "nf_carrier", editing.carrier)}
+        ${fieldHTML("Volumes", "nf_volumes", editing.volumes)}
+        ${fieldHTML("Protocolo", "nf_protocol", editing.protocol)}
+        ${fieldHTML("Autorização da NF-e", "nf_authorizedAt", editing.authorizedAt, {type: "date"})}
+        ${fieldHTML("Pedido de compra (XML)", "nf_purchaseOrder", editing.purchaseOrder)}
+        ${fieldHTML("Data efetiva de recebimento", "nf_receivedDate", editing.receivedDate, {type: "date"})}
+        ${fieldHTML("Conferido por", "nf_checkedBy", editing.checkedBy)}
+        ${fieldHTML("Data da conferência", "nf_checkedAt",
+          String(editing.checkedAt || "").slice(0, 10), {type: "date"})}
+        <div class="field"><label>Situação do recebimento</label><select id="nf_status">
+          ${["Aguardando recebimento","Recebimento parcial","Recebimento completo","Com divergência","Cancelado"]
+            .map(st => `<option ${editing.status === st ? "selected" : ""}>${st}</option>`).join("")}
+        </select></div>
+        ${fieldHTML("Descarga liberada por", "nf_dischargeReleasedBy", editing.dischargeReleasedBy,
+          {placeholder: me ? me.name : ""})}
+        ${fieldHTML("Faturado por", "nf_entryBilledBy", editing.entryBilledBy,
+          {placeholder: me ? me.name : ""})}
+      </div>
+    </details>
     <div class="modal-actions">
       ${mode === "import" && importQueue.length > 1
         ? `<button class="btn secondary" id="skipImportBtn">Pular esta nota</button>` : ""}
@@ -1492,12 +1604,26 @@ function openNoteEditor(note, mode) {
       onClose: () => { editing = null; if (mode === "import") importQueue = []; }});
   editing.items.forEach((_, i) => toggleOrderNumber(i));
   $("applyNoteOrdersBtn").onclick = () => applyNoteOrders();
-  for (const [chk, at, by] of [["nf_dischargeCheck","nf_dischargeReleasedAt","nf_dischargeReleasedBy"],
-                               ["nf_billedCheck","nf_entryBilledAt","nf_entryBilledBy"]]) {
+  const keyInput = $("nf_key"), danfeBtn = $("danfeEditorBtn");
+  const syncDanfeBtn = () =>
+    danfeBtn.classList.toggle("hidden", onlyDigits(keyInput.value).length !== 44);
+  keyInput.addEventListener("input", () => {
+    const parsed = parseAccessKey(keyInput.value);
+    if (parsed) {
+      $("nf_nf").value = parsed.nf;
+      $("nf_serie").value = parsed.serie;
+      $("nf_supplierDoc").value = formatDoc(parsed.cnpj);
+    }
+    syncDanfeBtn();
+  });
+  syncDanfeBtn();
+  danfeBtn.onclick = () => openDanfeWithKey(keyInput.value);
+  for (const [chk, dateId, byId] of [["nf_dischargeCheck","nf_dischargeDate","nf_dischargeReleasedBy"],
+                                     ["nf_billedCheck","nf_billedDate","nf_entryBilledBy"]]) {
     $(chk).onchange = () => {
       if ($(chk).checked) {
-        if (!$(at).value) $(at).value = nowLocalInput();
-        if (!$(by).value && me) $(by).value = me.name;
+        if (!$(dateId).value) $(dateId).value = todayISO();
+        if (!$(byId).value && me) $(byId).value = me.name;
       }
     };
   }
@@ -1522,7 +1648,7 @@ async function saveEditor() {
   if (n.dischargeReleasedAt && noteHasSemPedido(n) &&
       !String(n.authorized || "").trim()) {
     toast("Sem pedido, a descarga só libera com autorização de outra pessoa. " +
-      'Preencha o campo Autorizado por na seção 2.', true);
+      'Preencha "Autorizado a receber por" no Recebimento.', true);
     return;
   }
   const selfErr = n.dischargeReleasedAt ? selfAuthorizationError(n) : "";
@@ -1807,7 +1933,7 @@ window.deleteUserUI = async id => {
 /* Backup JSON */
 $("backupBtn").onclick = () => {
   const blob = new Blob([JSON.stringify(
-    {exportedAt: new Date().toISOString(), version: "2.1",
+    {exportedAt: new Date().toISOString(), version: "2.2",
      notes: notes.map(n => normalizeNoteOrders(JSON.parse(JSON.stringify(n)))),
      people}, null, 2)],
     {type: "application/json"});
@@ -1842,202 +1968,12 @@ $("backupFile").onchange = async e => {
   } catch (err) { toast("Não consegui restaurar: " + err.message, true); }
 };
 
-/* ---------------- exportação (janela da própria página) ---------------- */
-/* Colunas agrupadas por categoria: [chave, rótulo, categoria] */
-const EXPORT_COLUMNS = [
-  ["nf", "NF", "Nota"], ["serie", "Série", "Nota"], ["key", "Chave de acesso", "Nota"],
-  ["issued", "Emissão", "Nota"], ["supplier", "Fornecedor", "Nota"],
-  ["supplierDoc", "CNPJ fornecedor", "Nota"],
-  ["recipient", "Destinatário / Cooperado", "Nota"],
-  ["recipientDoc", "CPF/CNPJ destinatário", "Nota"],
-  ["area", "Área", "Nota"], ["status", "Situação", "Nota"],
-  ["productCode", "Código", "Produto"], ["product", "Produto", "Produto"],
-  ["ncm", "NCM", "Produto"], ["cfop", "CFOP", "Produto"],
-  ["orderType", "Tipo de pedido", "Pedido"],
-  ["orderNumber", "Nº(s) do pedido", "Pedido"],
-  ["orderCount", "Qtd. de pedidos", "Pedido"],
-  ["qty", "Qtd. NF", "Recebimento"], ["unit", "Unidade", "Recebimento"],
-  ["received", "Qtd. recebida", "Recebimento"],
-  ["diff", "Diferença (recebido − NF)", "Recebimento"],
-  ["receivedDate", "Data recebimento", "Recebimento"],
-  ["checkedBy", "Conferido por", "Recebimento"],
-  ["authorized", "Autorizado por", "Recebimento"],
-  ["lot", "Lote", "Lotes e validade"], ["lotQty", "Qtd. do lote", "Lotes e validade"],
-  ["manufactured", "Fabricação", "Lotes e validade"],
-  ["expiry", "Validade", "Lotes e validade"],
-  ["expiryStatus", "Situação da validade", "Lotes e validade"],
-  ["unitPrice", "Valor unitário", "Valores"],
-  ["totalPrice", "Valor total item", "Valores"],
-  ["totalValue", "Valor da nota", "Valores"],
-  ["notes", "Observações", "Nota"],
-  ["stage", "Etapa atual", "Etapas do fluxo"],
-  ["daysWaiting", "Dias aguardando", "Etapas do fluxo"],
-  ["dischargeReleasedAt", "Descarga liberada em", "Etapas do fluxo"],
-  ["dischargeReleasedBy", "Descarga liberada por", "Etapas do fluxo"],
-  ["authorizationRegisteredAt", "Autorização (sem pedido) em", "Etapas do fluxo"],
-  ["checkedAt", "Conferência em", "Etapas do fluxo"],
-  ["entryBilledAt", "Entrada faturada em", "Etapas do fluxo"],
-  ["entryBilledBy", "Entrada faturada por", "Etapas do fluxo"]
-];
-const EXPORT_PRESETS = {
-  essencial: {label: "Essencial", desc: "O básico para conferir a nota",
-    cols: ["nf","issued","supplier","recipient","product","orderType","orderNumber",
-      "stage","qty","unit","received","lot","expiry","status"]},
-  conferencia: {label: "Conferência de recebimento", desc: "Recebido, diferença, conferente e autorizador",
-    cols: ["nf","issued","supplier","recipient","product","orderType","orderNumber",
-      "stage","dischargeReleasedAt","dischargeReleasedBy","authorized",
-      "authorizationRegisteredAt","qty","unit","received","diff","lot","expiry",
-      "receivedDate","checkedBy","checkedAt","status"]},
-  pedidos: {label: "Pedidos", desc: "Foco nos números de pedido de cada produto",
-    cols: ["orderNumber","orderType","orderCount","nf","issued","supplier","recipient",
-      "product","stage","daysWaiting","entryBilledAt","entryBilledBy",
-      "qty","unit","received","status","authorized"]},
-  lotes: {label: "Lotes e validades", desc: "Lote, fabricação, validade e situação",
-    cols: ["nf","supplier","product","lot","lotQty","manufactured","expiry",
-      "expiryStatus","qty","unit","received","orderNumber","status"]},
-  financeiro: {label: "Financeiro", desc: "Valores unitários, do item e da nota",
-    cols: ["nf","issued","supplier","recipient","product","qty","unit","unitPrice",
-      "totalPrice","totalValue","orderNumber","status"]},
-  completo: {label: "Completo", desc: "Todas as colunas disponíveis",
-    cols: EXPORT_COLUMNS.map(c => c[0])}
-};
-let exportPreset = "conferencia";
-
-function exportModal(kind) {
-  const isExcel = kind === "excel";
-  const groups = [...new Set(EXPORT_COLUMNS.map(c => c[2]))];
-  openModal(isExcel ? "Exportar para Excel" : "Exportar para PDF", `
-    <p class="muted" style="margin-top:0">${isExcel
-      ? "Escolha um modelo pronto ou ajuste as colunas por categoria. O arquivo sai com 5 abas: <b>Resumo</b>, <b>Notas</b>, <b>Produtos e Lotes</b>, <b>Pedidos</b> (1 linha por número de pedido) e <b>Pendências e Validades</b>."
-      : "Escolha o que entra no arquivo e a ordem das linhas. Os filtros da tela valem para a opção “notas filtradas”."}</p>
-    <div class="formgrid" style="grid-template-columns:1fr 1fr">
-      <div class="field"><label>Quais notas?</label><select id="expScope">
-        <option value="filtered">Notas filtradas na tela (${filteredNotes().length})</option>
-        <option value="area">Todas desta área (${notes.filter(n => n.area === area).length})</option>
-        <option value="all">Todas as áreas (${notes.length})</option>
-      </select></div>
-      ${isExcel ? "" : `<div class="field"><label>Formato das linhas</label><select id="expLayout">
-        <option value="detail">Detalhado — 1 linha por produto/lote</option>
-        <option value="grouped">Agrupado — 1 linha por NF (produtos juntos)</option>
-      </select></div>`}
-      <div class="field"><label>Ordenar por</label><select id="expSort">
-        <option value="issued">Data de emissão</option><option value="nf">Número da NF</option>
-        <option value="supplier">Fornecedor</option><option value="recipient">Destinatário / Cooperado</option>
-        <option value="product">Produto</option><option value="expiry">Validade mais próxima</option>
-        <option value="receivedDate">Data de recebimento</option>
-        <option value="orderNumber">Nº do pedido</option><option value="totalValue">Valor da nota</option>
-      </select></div>
-      <div class="field"><label>Direção</label><select id="expDir">
-        <option value="asc">Crescente (antigos/menores primeiro)</option>
-        <option value="desc">Decrescente (recentes/maiores primeiro)</option>
-      </select></div>
-    </div>
-    ${isExcel ? `<div class="section-title">Modelo de planilha</div>
-    <div class="preset-grid" id="presetGrid">
-      ${Object.entries(EXPORT_PRESETS).map(([key, pr]) => `
-        <button type="button" class="preset ${exportPreset === key ? "active" : ""}"
-          data-preset="${key}"><b>${pr.label}</b><span>${pr.desc}</span></button>`).join("")}
-    </div>
-    <div class="section-title">Colunas da aba Produtos e Lotes</div>
-    <div class="col-groups">
-      ${groups.map(g => `<div class="col-group">
-        <div class="col-group-head"><label>
-          <input type="checkbox" class="expGroup" data-group="${esc(g)}"> ${esc(g)}</label>
-          <span class="muted" data-group-count="${esc(g)}"></span></div>
-        ${EXPORT_COLUMNS.filter(c => c[2] === g).map(([key, label]) => `
-          <label class="checkrow"><input type="checkbox" class="expCol" value="${key}"
-            data-group="${esc(g)}"> ${label}</label>`).join("")}
-      </div>`).join("")}
-    </div>
-    <div class="export-summary" id="expSummary"></div>` : ""}
-    <div class="modal-actions">
-      <button class="btn secondary" onclick="closeModal()">Cancelar</button>
-      <button class="btn gold" id="expGo">${isExcel ? "Baixar Excel" : "Baixar PDF"}</button>
-    </div>`, {wide: isExcel});
-  if (isExcel) {
-    const applyPreset = key => {
-      exportPreset = key;
-      document.querySelectorAll(".preset").forEach(b =>
-        b.classList.toggle("active", b.dataset.preset === key));
-      const cols = EXPORT_PRESETS[key].cols;
-      document.querySelectorAll(".expCol").forEach(c =>
-        c.checked = cols.includes(c.value));
-      refreshExportSummary();
-    };
-    const refreshExportSummary = () => {
-      const checked = [...document.querySelectorAll(".expCol:checked")];
-      document.querySelectorAll(".expGroup").forEach(g => {
-        const inGroup = [...document.querySelectorAll(
-          `.expCol[data-group="${g.dataset.group}"]`)];
-        const on = inGroup.filter(c => c.checked).length;
-        g.checked = on === inGroup.length;
-        g.indeterminate = on > 0 && on < inGroup.length;
-        const cnt = document.querySelector(
-          `[data-group-count="${g.dataset.group}"]`);
-        if (cnt) cnt.textContent = `${on}/${inGroup.length}`;
-      });
-      $("expSummary").innerHTML =
-        `<b>${EXPORT_PRESETS[exportPreset].label}</b> · ${checked.length} coluna(s) ` +
-        `na aba de detalhe · 5 abas no arquivo. ` +
-        `Valores da nota e quantidades do item aparecem só na 1ª linha de cada ` +
-        `produto/lote, para os totais não somarem em duplicidade.`;
-    };
-    document.querySelectorAll(".preset").forEach(b =>
-      b.onclick = () => applyPreset(b.dataset.preset));
-    document.querySelectorAll(".expCol").forEach(c =>
-      c.onchange = () => {
-        const checked = [...document.querySelectorAll(".expCol:checked")]
-          .map(x => x.value);
-        const match = Object.entries(EXPORT_PRESETS).find(([, pr]) =>
-          pr.cols.length === checked.length &&
-          pr.cols.every(x => checked.includes(x)));
-        exportPreset = match ? match[0] : exportPreset;
-        document.querySelectorAll(".preset").forEach(b =>
-          b.classList.toggle("active", !!match && b.dataset.preset === match[0]));
-        if (!match) $("expSummary").dataset.custom = "1";
-        refreshExportSummary();
-        if (!match) $("expSummary").innerHTML =
-          `<b>Personalizado</b> · ${checked.length} coluna(s) na aba de detalhe · ` +
-          `5 abas no arquivo, sem duplicar totais por lote.`;
-      });
-    document.querySelectorAll(".expGroup").forEach(g =>
-      g.onchange = () => {
-        document.querySelectorAll(`.expCol[data-group="${g.dataset.group}"]`)
-          .forEach(c => c.checked = g.checked);
-        document.querySelector(".expCol").dispatchEvent(new Event("change"));
-      });
-    applyPreset(exportPreset in EXPORT_PRESETS ? exportPreset : "conferencia");
-  }
-  $("expGo").onclick = async () => {
-    const scope = $("expScope").value;
-    const layout = isExcel ? "detail" : $("expLayout").value;
-    const sortBy = $("expSort").value, dir = $("expDir").value;
-    let list = scope === "filtered" ? filteredNotes() :
-      scope === "area" ? notes.filter(n => n.area === area) : [...notes];
-    list = sortNotes(list, sortBy, dir);
-    if (!list.length) { toast("Nenhuma nota para exportar com essa escolha.", true); return; }
-    const cols = isExcel
-      ? [...document.querySelectorAll(".expCol:checked")].map(c => c.value)
-      : EXPORT_COLUMNS.map(c => c[0]);
-    if (isExcel && !cols.length) { toast("Escolha pelo menos uma coluna.", true); return; }
-    const sortLabel = $("expSort").selectedOptions[0].textContent +
-      " (" + (dir === "asc" ? "crescente" : "decrescente") + ")";
-    $("expGo").disabled = true; $("expGo").textContent = "Gerando arquivo...";
-    try {
-      if (isExcel) await buildExcel(list, cols, {scope, sortLabel});
-      else buildPDF(list, layout);
-      closeModal();
-      toast("Arquivo gerado. Confira a pasta de downloads.");
-    } catch (e) {
-      toast("Não consegui gerar: " + e.message, true);
-      $("expGo").disabled = false;
-      $("expGo").textContent = isExcel ? "Baixar Excel" : "Baixar PDF";
-    }
-  };
-}
-$("excelBtn").onclick = () => exportModal("excel");
-$("pdfBtn").onclick = () => exportModal("pdf");
-
+/* ---------------- exportação em 1 clique (v2.2) ----------------
+   Baixar Excel / Baixar PDF exportam direto as notas filtradas na
+   tela, sem janela de modelos/colunas. Excel com 4 abas no formato
+   do exemplo: Resumo, Produtos, Pedidos, Notas. Quantidade e
+   qtd. com/sem pedido aparecem só na 1ª linha de cada produto
+   (lotes extras em branco) para os totais não duplicarem.        */
 function detailRows(list) {
   const rows = [];
   for (const n of list)
@@ -2047,493 +1983,305 @@ function detailRows(list) {
           firstOfNote: itemIx === 0 && lotIx === 0, firstOfItem: lotIx === 0})));
   return rows;
 }
-function expiryStatusText(expiry) {
-  if (!expiry) return "Sem validade informada";
-  const d = expiryDays(expiry);
-  if (d < 0) return `Vencido há ${-d} dia(s)`;
-  if (d === 0) return "Vence hoje";
-  if (d <= 90) return `Vence em ${d} dia(s)`;
-  return "Válido";
-}
-function cellValue(col, n, i, l) {
-  switch (col) {
-    case "nf": return n.nf; case "serie": return n.serie; case "key": return n.key;
-    case "issued": return n.issued; case "supplier": return n.supplier;
-    case "supplierDoc": return formatDoc(n.supplierDoc);
-    case "recipient": return n.recipient;
-    case "recipientDoc": return formatDoc(n.recipientDoc);
-    case "area": return n.area === "cooperativa" ? "Cooperativa" : "Compras Particulares";
-    case "productCode": return i ? i.productCode : "";
-    case "product": return i ? i.product : "";
-    case "orderType": return i ? orderLabel(i.orderType) : "";
-    case "orderNumber": return i ? orderNumbersText(i) : "";
-    case "orderCount": return i ? itemOrderNumbers(i).length : "";
-    case "qty": return i ? num(i.qty) : ""; case "unit": return i ? i.unit : "";
-    case "received": return i ? num(i.received) : "";
-    case "diff": return i ? num(i.received) - num(i.qty) : "";
-    case "lot": return l ? l.lot : "";
-    case "lotQty": return l && l.qty !== "" && l.qty != null ? num(l.qty) : "";
-    case "manufactured": return l ? l.manufactured : "";
-    case "expiry": return l ? l.expiry : "";
-    case "expiryStatus": return l ? expiryStatusText(l.expiry) : "";
-    case "receivedDate": return n.receivedDate;
-    case "checkedBy": return n.checkedBy; case "authorized": return n.authorized;
-    case "status": return noteStatus(n);
-    case "unitPrice": return i ? num(i.unitPrice) : "";
-    case "totalPrice": return i ? num(i.totalPrice) : "";
-    case "totalValue": return num(n.totalValue);
-    case "ncm": return i ? i.ncm : ""; case "cfop": return i ? i.cfop : "";
-    case "stage": return noteStage(n).label;
-    case "daysWaiting": return daysWaiting(n);
-    case "dischargeReleasedAt": return n.dischargeReleasedAt;
-    case "dischargeReleasedBy": return n.dischargeReleasedBy;
-    case "authorizationRegisteredAt": return n.authorizationRegisteredAt;
-    case "checkedAt": return n.checkedAt;
-    case "entryBilledAt": return n.entryBilledAt;
-    case "entryBilledBy": return n.entryBilledBy;
-    case "notes": return [n.notes, i ? i.notes : ""].filter(Boolean).join(" | ");
-    default: return "";
-  }
-}
-const DATE_COLS = ["issued", "manufactured", "expiry", "receivedDate",
-  "dischargeReleasedAt", "authorizationRegisteredAt", "checkedAt", "entryBilledAt"];
-const MONEY_COLS = ["unitPrice", "totalPrice", "totalValue"];
-const QTY_COLS = ["qty", "received", "diff", "lotQty"];
-const TEXT_COLS = ["nf", "serie", "key", "orderNumber", "productCode",
-  "ncm", "cfop", "supplierDoc", "recipientDoc", "lot"];
-/* colunas que não podem repetir por lote (senão o total duplica) */
-const ITEM_ONCE_COLS = ["qty", "received", "diff", "unitPrice", "totalPrice"];
-const NOTE_ONCE_COLS = ["totalValue"];
-
-const XL = {
-  green: "FF20563D", greenDark: "FF17452F", gold: "FFF4B400",
-  band: "FFF2F7F2", amberBg: "FFFFF2CF", amberTx: "FF7A5B00",
-  redBg: "FFFFE9E9", redTx: "FFA22F2F", grayBg: "FFEEF0EE", grayTx: "FF5C6B61",
-  okBg: "FFEDF4EF", okTx: "FF286044"
-};
-const xlFill = argb => ({type: "pattern", pattern: "solid", fgColor: {argb}});
-const colLetter = ix => {  // 1 -> A
-  let s = "";
-  while (ix > 0) { const m = (ix - 1) % 26; s = String.fromCharCode(65 + m) + s; ix = (ix - m - 1) / 26; }
-  return s;
-};
-function filtersDescription(scope) {
-  if (scope !== "filtered") return scope === "area"
-    ? "Sem filtros (todas as notas da área)" : "Sem filtros (todas as áreas)";
+function filtersDescription() {
   const parts = [];
   const add = (label, id) => { const v = fval(id); if (v) parts.push(`${label}: ${v}`); };
-  add("Pesquisa", "q"); add("Fornecedor", "supplierFilter");
+  add("Pesquisa", "q");
+  if (quickOrder) parts.push("Situação do pedido: " + quickOrder);
+  add("Fornecedor", "supplierFilter");
   add("Destinatário", "memberFilter"); add("Produto", "productFilter");
   add("Pedido", "orderFilter"); add("Nº do pedido", "orderNumberFilter");
   add("Situação", "statusFilter"); add("Autorizado por", "authorizedFilter");
   if (fval("stageFilter"))
     parts.push("Etapa: " + (STAGE_LABELS[fval("stageFilter")] || fval("stageFilter")));
-  if (quickConference) parts.push("Aguardando conferência");
   if (fval("from")) parts.push("Emissão de: " + dateBR(fval("from")));
   if (fval("to")) parts.push("Emissão até: " + dateBR(fval("to")));
-  if (quickExpiry) parts.push("Validade próxima (≤ 90 dias)");
   return parts.length ? parts.join(" · ") : "Nenhum filtro ativo na tela";
 }
+const XL = {
+  green: "FF20563D", greenDark: "FF17452F", gold: "FFF4B400",
+  band: "FFF2F7F2", amberBg: "FFFFF2CF", amberTx: "FF7A5B00",
+  redBg: "FFFFE9E9", redTx: "FFA22F2F", okBg: "FFEDF4EF", okTx: "FF286044"
+};
+const xlFill = argb => ({type: "pattern", pattern: "solid", fgColor: {argb}});
+const xlDate = v => v
+  ? new Date(String(v).slice(0, 10) + "T00:00:00") : null;
 
-/* Monta uma aba de dados com título, cabeçalho, filtros, congelamento,
-   impressão, larguras limitadas, formatos e linha de totais SUBTOTAL. */
-function addDataSheet(wb, {name, subtitle, columns, rows, totals = [],
-    conditional = [], tabColor}) {
-  const ws = wb.addWorksheet(name, tabColor ? {properties: {tabColor}} : undefined);
-  const headRow = 3, firstData = 4, lastData = firstData + rows.length - 1;
-  ws.mergeCells(1, 1, 1, Math.max(columns.length, 2));
-  const t1 = ws.getCell(1, 1);
-  t1.value = "COAP — Controle de Recebimentos · " + name;
-  t1.font = {bold: true, size: 14, color: {argb: XL.greenDark}};
-  ws.mergeCells(2, 1, 2, Math.max(columns.length, 2));
-  const t2 = ws.getCell(2, 1);
-  t2.value = subtitle;
-  t2.font = {italic: true, size: 10, color: {argb: "FF6B7A6F"}};
-  t2.alignment = {wrapText: true, vertical: "center"};
-  ws.getRow(2).height = 28;
-
-  const header = ws.getRow(headRow);
+/* Aba de dados: cabeçalho na linha 1 (como o exemplo), filtro,
+   congelamento, impressão paisagem ajustada à largura. */
+function addSheet(wb, name, columns, rows, opts = {}) {
+  const ws = wb.addWorksheet(name,
+    opts.tabColor ? {properties: {tabColor: opts.tabColor}} : undefined);
+  const header = ws.addRow(columns.map(c => c.label));
+  header.height = 34;
   columns.forEach((c, ix) => {
     const cell = header.getCell(ix + 1);
-    cell.value = c.label;
     cell.font = {bold: true, color: {argb: "FFFFFFFF"}};
     cell.fill = xlFill(XL.green);
     cell.alignment = {horizontal: "center", vertical: "middle", wrapText: true};
     cell.border = {bottom: {style: "medium", color: {argb: XL.gold}}};
+    ws.getColumn(ix + 1).width = c.width || 16;
   });
-  header.height = 32;
-
   rows.forEach((values, r) => {
     const row = ws.addRow(values);
     row.alignment = {vertical: "center", wrapText: true};
     if (r % 2 === 1) row.eachCell(cell => cell.fill = xlFill(XL.band));
     columns.forEach((c, ix) => {
       const cell = row.getCell(ix + 1);
-      if (c.type === "date" && cell.value instanceof Date)
-        cell.numFmt = /ReleasedAt|BilledAt|RegisteredAt|checkedAt/.test(c.key)
-          ? "dd/mm/yyyy hh:mm" : "dd/mm/yyyy";
-      if (c.type === "money") cell.numFmt = '"R$" #,##0.00';
-      if (c.type === "qty") cell.numFmt = '#,##0.000';
-      if (c.type === "int") cell.numFmt = '#,##0';
+      if (c.type === "date" && cell.value instanceof Date) cell.numFmt = "dd/mm/yyyy";
+      if (c.type === "qty") cell.numFmt = "#,##0.###";
+      if (c.type === "int") cell.numFmt = "#,##0";
       if (c.type === "text") cell.numFmt = "@";
       if (c.align) cell.alignment = {...row.alignment, horizontal: c.align};
     });
   });
-
-  if (rows.length && totals.length) {
-    const totalRow = ws.addRow(columns.map(() => null));
-    totalRow.getCell(1).value = "TOTAL (sem duplicar)";
-    totalRow.eachCell(cell => {
-      cell.fill = xlFill("FFE6EFE7");
-      cell.font = {bold: true, color: {argb: XL.greenDark}};
-      cell.border = {top: {style: "medium", color: {argb: XL.green}}};
-    });
-    for (const key of totals) {
-      const ix = columns.findIndex(c => c.key === key);
-      if (ix < 0) continue;
-      const letter = colLetter(ix + 1);
-      const cell = totalRow.getCell(ix + 1);
-      cell.value = {formula: `SUBTOTAL(109,${letter}${firstData}:${letter}${lastData})`};
-      cell.numFmt = columns[ix].type === "money" ? '"R$" #,##0.00' : '#,##0.000';
-    }
-  }
-
-  columns.forEach((c, ix) => {
-    let max = c.label.length;
-    for (const values of rows) {
-      const v = values[ix];
-      const text = v instanceof Date ? "00/00/0000"
-        : (v && typeof v === "object") ? "000000" : String(v ?? "");
-      for (const line of text.split("\n")) max = Math.max(max, line.length);
-    }
-    ws.getColumn(ix + 1).width =
-      c.width || Math.min(Math.max(max + 2, 11), 42);
-  });
-  if (rows.length) ws.autoFilter = {from: {row: headRow, column: 1},
-    to: {row: lastData, column: columns.length}};
-  ws.views = [{state: "frozen", xSplit: 0, ySplit: headRow}];
+  const last = rows.length + 1;
+  if (rows.length) ws.autoFilter = {from: {row: 1, column: 1},
+    to: {row: last, column: columns.length}};
+  ws.views = [{state: "frozen", xSplit: 0, ySplit: 1}];
   ws.pageSetup = {orientation: "landscape", paperSize: 9,
     fitToPage: true, fitToWidth: 1, fitToHeight: 0};
-  ws.printTitleRows = "1:3";
+  ws.printTitleRows = "1:1";
   ws.headerFooter.oddHeader = "&C&10COAP — Controle de Recebimentos";
   ws.headerFooter.oddFooter = "&C&9Página &P de &N · Gerado em &D";
-
-  if (rows.length) for (const rule of conditional) {
-    const ix = columns.findIndex(c => c.key === rule.key);
-    if (ix < 0) continue;
-    const letter = colLetter(ix + 1);
-    const range = `${letter}${firstData}:${letter}${lastData}`;
-    const formulas = rule.formulas.map(f => f.replaceAll("{cell}", `${letter}${firstData}`));
-    ws.addConditionalFormatting({ref: range, rules: [{
-      type: "expression", priority: rule.priority || 1, formulae: formulas,
-      style: {fill: xlFill(rule.bg),
-        font: {bold: true, color: {argb: rule.tx}}}
-    }]});
+  if (rows.length && opts.situationCol) {
+    const letter = opts.situationCol;
+    const range = `${letter}2:${letter}${last}`;
+    const rules = [
+      ["Falta pedido", XL.redBg, XL.redTx],
+      ["Pedido parcial", XL.amberBg, XL.amberTx],
+      ["Pedido completo", XL.okBg, XL.okTx]];
+    ws.addConditionalFormatting({ref: range, rules: rules.map(([txt, bg, tx], ix) => ({
+      type: "expression", priority: ix + 1,
+      formulae: [`${letter}2="${txt}"`],
+      style: {fill: xlFill(bg), font: {bold: true, color: {argb: tx}}}
+    }))});
   }
   return ws;
 }
-const statusConditional = key => [
-  {key, priority: 1, bg: XL.redBg, tx: XL.redTx,
-   formulas: ['OR(ISNUMBER(SEARCH("divergência",{cell})),ISNUMBER(SEARCH("Cancelado",{cell})))']},
-  {key, priority: 2, bg: XL.amberBg, tx: XL.amberTx,
-   formulas: ['OR(ISNUMBER(SEARCH("parcial",{cell})),ISNUMBER(SEARCH("Aguardando",{cell})))']},
-  {key, priority: 3, bg: XL.okBg, tx: XL.okTx,
-   formulas: ['ISNUMBER(SEARCH("completo",{cell}))']}
-];
-const orderConditional = key => [
-  {key, priority: 4, bg: XL.grayBg, tx: XL.grayTx,
-   formulas: ['ISNUMBER(SEARCH("Sem pedido",{cell}))']},
-  {key, priority: 5, bg: XL.amberBg, tx: XL.amberTx,
-   formulas: ['ISNUMBER(SEARCH("parcial",{cell}))']},
-  {key, priority: 6, bg: XL.okBg, tx: XL.okTx,
-   formulas: ['ISNUMBER(SEARCH("completo",{cell}))']}
-];
-const expiryConditional = key => [
-  {key, priority: 7, bg: XL.redBg, tx: XL.redTx,
-   formulas: ['AND({cell}<>"",{cell}<TODAY())']},
-  {key, priority: 8, bg: XL.amberBg, tx: XL.amberTx,
-   formulas: ['AND({cell}<>"",{cell}<=TODAY()+90)']}
-];
 
-function buildExcelWorkbook(list, cols, opts = {}) {
+function buildExcelWorkbook(list) {
   if (!window.ExcelJS) throw new Error("a biblioteca do Excel não carregou. Verifique a internet.");
   list = list.map(n => normalizeNoteOrders(JSON.parse(JSON.stringify(n))));
   const wb = new ExcelJS.Workbook();
   wb.creator = "COAP — Controle de Recebimentos";
   wb.created = new Date();
-  const labels = Object.fromEntries(EXPORT_COLUMNS.map(c => [c[0], c[1]]));
-  const scope = opts.scope || "filtered";
-  const areaName = scope === "all" ? "Todas as áreas"
-    : area === "cooperativa" ? "Recebimentos da Cooperativa" : "Compras Particulares";
-  const presetLabel = (EXPORT_PRESETS[exportPreset] || {}).label || "Personalizado";
-  const subtitle = `${areaName} · ${list.length} nota(s) · modelo ${presetLabel} · ` +
-    `gerado em ${new Date().toLocaleString("pt-BR")}`;
-  const colType = key => DATE_COLS.includes(key) ? "date"
-    : MONEY_COLS.includes(key) ? "money"
-    : QTY_COLS.includes(key) ? "qty"
-    : key === "orderCount" ? "int"
-    : TEXT_COLS.includes(key) ? "text" : undefined;
-  const toCell = (key, v) => DATE_COLS.includes(key) && v
-    ? new Date(String(v).length > 10 ? v : String(v).slice(0, 10) + "T00:00:00")
-    : (v === "" ? null : v);
+  const areaName = area === "cooperativa"
+    ? "Recebimentos da Cooperativa" : "Compras Particulares";
 
-  /* Resumo é criada primeiro (1ª aba) e preenchida no fim */
-  const ws0 = wb.addWorksheet("Resumo", {properties: {tabColor: XL.gold}});
+  const wsResumo = wb.addWorksheet("Resumo",
+    {properties: {tabColor: XL.gold}});
 
-  /* ---------- aba Notas (1 linha por NF) ---------- */
-  const noteColsWanted = cols.filter(c =>
-    ["nf","serie","key","issued","supplier","supplierDoc","recipient",
-     "recipientDoc","area","status","receivedDate","checkedBy","authorized",
-     "totalValue","notes"].includes(c));
-  const stageKeys = cols.filter(c => ["stage","daysWaiting",
-    "dischargeReleasedAt","dischargeReleasedBy","authorizationRegisteredAt",
-    "checkedAt","entryBilledAt","entryBilledBy"].includes(c));
-  const noteKeys = [...new Set([...(noteColsWanted.length ? noteColsWanted
-    : ["nf","issued","supplier","recipient","status","totalValue"]),
-    "stage", ...stageKeys, "itemCount", "allOrders", "orderTypes"])];
-  const noteLabels = {...labels, itemCount: "Nº de produtos",
-    allOrders: "Pedidos da nota (todos)", orderTypes: "Tipos de pedido"};
-  const noteRows = list.map(n => noteKeys.map(key => {
-    if (key === "itemCount") return (n.items || []).length;
-    if (key === "allOrders") return [...new Set((n.items || [])
-      .flatMap(i => itemOrderNumbers(i)))].join(", ") || "Sem pedido";
-    if (key === "orderTypes") return [...new Set((n.items || [])
-      .map(i => orderLabel(i.orderType)))].join(" · ");
-    return toCell(key, cellValue(key, n, null, null));
-  }));
-  addDataSheet(wb, {name: "Notas", subtitle, tabColor: XL.green,
-    columns: noteKeys.map(key => ({key, label: noteLabels[key],
-      type: key === "itemCount" ? "int" : colType(key)})),
-    rows: noteRows, totals: ["totalValue"],
-    conditional: [...statusConditional("status"), ...orderConditional("orderTypes"),
-      ...statusConditional("stage")]});
-
-  /* ---------- aba Produtos e Lotes (detalhe sem duplicar) ---------- */
+  /* ----- Produtos: 1 linha por produto/lote (19 colunas do exemplo) ----- */
   const detail = detailRows(list);
-  const detailKeys = [...cols, "countsInTotals"];
-  const detailRowsValues = detail.map(({note: n, item: i, lot: l,
-      firstOfNote, firstOfItem}) => detailKeys.map(key => {
-    if (key === "countsInTotals") return firstOfItem ? "Sim" : "Não (lote extra)";
-    if (NOTE_ONCE_COLS.includes(key) && !firstOfNote) return null;
-    if (ITEM_ONCE_COLS.includes(key) && !firstOfItem) return null;
-    return toCell(key, cellValue(key, n, i, l));
-  }));
-  addDataSheet(wb, {name: "Produtos e Lotes", tabColor: XL.gold,
-    subtitle: subtitle + " · Valor da nota e quantidades do item só na 1ª linha " +
-      "de cada produto/lote (coluna final indica), para não duplicar os totais.",
-    columns: detailKeys.map(key => ({key,
-      label: key === "countsInTotals" ? "Conta nos totais?" : labels[key],
-      type: colType(key)})),
-    rows: detailRowsValues,
-    totals: ["qty", "received", "lotQty", "totalPrice", "totalValue"],
-    conditional: [...statusConditional("status"), ...statusConditional("stage"),
-      ...orderConditional("orderType"), ...expiryConditional("expiry")]});
+  const prodRows = detail.map(({note: n, item: i, lot: l, firstOfItem}, ix) => {
+    const r = ix + 2; // linha na planilha (cabeçalho na 1)
+    const qtyWith = firstOfItem ? itemQtyWithOrder(i) : null;
+    return [
+      n.nf || null, n.serie || null, xlDate(n.issued), n.supplier || null,
+      formatDoc(n.supplierDoc) || null, i.productCode || null,
+      i.product || null, l.lot || null, xlDate(l.expiry),
+      firstOfItem ? num(i.qty) : null, i.unit || null,
+      itemOrderSituation(i), orderNumbersText(i) || null,
+      qtyWith,
+      firstOfItem ? {formula: `IF(N${r}="","",MAX(0,J${r}-N${r}))`} : null,
+      xlDate(n.dischargeReleasedAt), n.authorized || null,
+      [n.notes, i.notes].filter(Boolean).join(" | ") || null,
+      n.key || null];
+  });
+  addSheet(wb, "Produtos", [
+    {label: "NF", type: "text", width: 11},
+    {label: "Série", type: "text", width: 8},
+    {label: "Data da NF", type: "date", width: 12},
+    {label: "Empresa", width: 34},
+    {label: "CNPJ", type: "text", width: 19},
+    {label: "Código", type: "text", width: 16},
+    {label: "Produto", width: 38},
+    {label: "Lote", type: "text", width: 18},
+    {label: "Validade", type: "date", width: 12},
+    {label: "Quantidade", type: "qty", width: 13},
+    {label: "Unid.", width: 8},
+    {label: "Situação do pedido", width: 18},
+    {label: "Nº do(s) pedido(s)", type: "text", width: 18},
+    {label: "Qtd. com pedido", type: "qty", width: 15},
+    {label: "Qtd. sem pedido", type: "qty", width: 15},
+    {label: "Data da descarga", type: "date", width: 15},
+    {label: "Autorizado a receber por", width: 22},
+    {label: "Observações", width: 26},
+    {label: "Chave de acesso", type: "text", width: 47}
+  ], prodRows, {tabColor: XL.green, situationCol: "L"});
+  const prodLast = Math.max(prodRows.length + 1, 2);
 
-  /* ---------- aba Pedidos (1 linha por nº de pedido × produto) ---------- */
+  /* ----- Pedidos: 1 linha por nº de pedido (× produto) ----- */
   const pedidoRows = [];
   for (const n of list) for (const i of (n.items || [])) {
-    const nums = itemOrderNumbers(i);
-    const listNums = nums.length ? nums : [""];
-    listNums.forEach((numPed, ix) => pedidoRows.push({
-      sortKey: numPed || "￿", values: [
-        numPed || "(sem pedido)", orderLabel(i.orderType), n.nf, n.serie,
-        toCell("issued", n.issued), n.supplier, n.recipient, i.product,
-        i.productCode, ix === 0 ? num(i.qty) : null, i.unit,
-        ix === 0 ? num(i.received) : null,
-        ix === 0 ? num(i.totalPrice) : null,
-        noteStatus(n), toCell("receivedDate", n.receivedDate), n.authorized,
-        ix === 0 ? "Sim" : "Não (outro pedido do mesmo produto)"]}));
+    const orders = itemOrders(i);
+    for (const o of orders) {
+      const qty = (o.qty !== "" && o.qty != null) ? num(o.qty)
+        : (i.orderType === "completo" && orders.length === 1 ? num(i.qty) : null);
+      pedidoRows.push({sortKey: o.number, values: [
+        o.number, n.nf || null, xlDate(n.issued), n.supplier || null,
+        i.product || null,
+        (i.lots || []).map(l => l.lot).filter(Boolean).join(", ") || null,
+        qty, i.unit || null, itemOrderSituation(i)]});
+    }
   }
-  pedidoRows.sort((a, b) => a.sortKey.localeCompare(b.sortKey, "pt-BR",
-    {numeric: true}));
-  addDataSheet(wb, {name: "Pedidos", tabColor: XL.greenDark,
-    subtitle: subtitle + " · 1 linha por número de pedido e produto. Quando um " +
-      "produto tem vários pedidos, quantidade e valor contam só na 1ª linha dele.",
-    columns: [
-      {key: "orderNumber", label: "Nº do pedido", type: "text"},
-      {key: "orderType", label: "Tipo de pedido"},
-      {key: "nf", label: "NF", type: "text"}, {key: "serie", label: "Série", type: "text"},
-      {key: "issued", label: "Emissão", type: "date"},
-      {key: "supplier", label: "Fornecedor"}, {key: "recipient", label: "Destinatário / Cooperado"},
-      {key: "product", label: "Produto"}, {key: "productCode", label: "Código", type: "text"},
-      {key: "qty", label: "Qtd. NF", type: "qty"}, {key: "unit", label: "Unidade"},
-      {key: "received", label: "Qtd. recebida", type: "qty"},
-      {key: "totalPrice", label: "Valor total item", type: "money"},
-      {key: "status", label: "Situação"},
-      {key: "receivedDate", label: "Data recebimento", type: "date"},
-      {key: "authorized", label: "Autorizado por"},
-      {key: "countsInTotals", label: "Conta nos totais?"}],
-    rows: pedidoRows.map(r => r.values),
-    totals: ["qty", "received", "totalPrice"],
-    conditional: [...orderConditional("orderType"), ...statusConditional("status")]});
+  pedidoRows.sort((a, b) =>
+    a.sortKey.localeCompare(b.sortKey, "pt-BR", {numeric: true}));
+  addSheet(wb, "Pedidos", [
+    {label: "Nº do pedido", type: "text", width: 15},
+    {label: "NF", type: "text", width: 11},
+    {label: "Data da NF", type: "date", width: 12},
+    {label: "Empresa", width: 34},
+    {label: "Produto", width: 38},
+    {label: "Lote(s)", type: "text", width: 24},
+    {label: "Qtd. neste pedido", type: "qty", width: 17},
+    {label: "Unid.", width: 8},
+    {label: "Situação do produto", width: 19}
+  ], pedidoRows.map(r => r.values), {tabColor: XL.greenDark, situationCol: "I"});
 
-  /* ---------- aba Pendências e Validades ---------- */
-  const pendRows = [];
-  const pend = (motivo, n, i, l) => pendRows.push([
-    motivo, noteStage(n).label, daysWaiting(n), n.nf, n.supplier,
-    i ? i.product : "",
-    i ? (orderNumbersText(i) || "Sem pedido") : "",
-    n.authorized || "",
-    n.dischargeReleasedAt ? toCell("dischargeReleasedAt", n.dischargeReleasedAt) : null,
-    n.entryBilledAt ? toCell("entryBilledAt", n.entryBilledAt) : null,
-    n.checkedBy || "Aguardando conferência",
-    l ? l.lot : "", l && l.expiry ? toCell("expiry", l.expiry) : null,
-    l && l.expiry ? expiryDays(l.expiry) : null,
-    noteStatus(n)]);
-  for (const n of list) {
-    const st = noteStage(n);
-    if (st.key === "aguardando-autorizacao")
-      pend("1 · Sem pedido — aguardando autorização", n, null, null);
-    else if (st.key === "pronta-descarga")
-      pend("2 · Pronta p/ liberar descarga", n, null, null);
-    else if (st.key === "aguardando-pedido")
-      pend("3 · Descarga liberada — aguardando pedido p/ faturar", n, null, null);
-    else if (st.key === "pronta-faturamento")
-      pend("4 · Pronta p/ faturamento de entrada", n, null, null);
-    else if (st.key === "divergencia")
-      pend("Com divergência", n, null, null);
-    if (!n.checkedBy && n.status !== "Cancelado")
-      pend("Aguardando conferência (outra pessoa)", n, null, null);
-    for (const i of (n.items || []))
-      for (const l of (i.lots || [])) {
-        if (!l.expiry) continue;
-        const d = expiryDays(l.expiry);
-        if (d < 0) pend("Lote vencido", n, i, l);
-        else if (d <= 90) pend("Lote vencendo em até 90 dias", n, i, l);
-      }
-  }
-  pendRows.sort((a, b) => String(a[0]).localeCompare(String(b[0])));
-  addDataSheet(wb, {name: "Pendências e Validades", tabColor: "FFB93838",
-    subtitle: subtitle + " · Organizada pelas etapas do fluxo: autorização, " +
-      "descarga, pedido, faturamento, conferência e validades.",
-    columns: [
-      {key: "motivo", label: "Motivo / etapa"}, {key: "stage", label: "Etapa atual"},
-      {key: "daysWaiting", label: "Dias aguardando", type: "int"},
-      {key: "nf", label: "NF", type: "text"},
-      {key: "supplier", label: "Fornecedor"}, {key: "product", label: "Produto"},
-      {key: "orderNumber", label: "Nº(s) do pedido", type: "text"},
-      {key: "authorized", label: "Autorizado por"},
-      {key: "dischargeReleasedAt", label: "Descarga liberada em", type: "date"},
-      {key: "entryBilledAt", label: "Entrada faturada em", type: "date"},
-      {key: "checkedBy", label: "Conferência"},
-      {key: "lot", label: "Lote", type: "text"},
-      {key: "expiry", label: "Validade", type: "date"},
-      {key: "days", label: "Dias p/ vencer", type: "int"},
-      {key: "status", label: "Situação do recebimento"}],
-    rows: pendRows,
-    conditional: [
-      {key: "motivo", priority: 1, bg: XL.redBg, tx: XL.redTx,
-       formulas: ['OR(ISNUMBER(SEARCH("vencido",{cell})),ISNUMBER(SEARCH("divergência",{cell})))']},
-      {key: "motivo", priority: 2, bg: XL.amberBg, tx: XL.amberTx,
-       formulas: ['OR(ISNUMBER(SEARCH("vencendo",{cell})),ISNUMBER(SEARCH("aguardando",{cell})),ISNUMBER(SEARCH("Pronta",{cell})))']},
-      {key: "motivo", priority: 3, bg: XL.grayBg, tx: XL.grayTx,
-       formulas: ['ISNUMBER(SEARCH("sem pedido",{cell}))']},
-      ...expiryConditional("expiry"), ...statusConditional("status")].map((r, ix) =>
-        ({...r, priority: ix + 1}))});
+  /* ----- Notas: 1 linha por NF ----- */
+  const notaRows = list.map(n => [
+    n.nf || null, n.serie || null, xlDate(n.issued), n.supplier || null,
+    formatDoc(n.supplierDoc) || null, (n.items || []).length,
+    noteOrderSituation(n), STAGE_LABELS[noteStage(n).key] || noteStage(n).label,
+    xlDate(n.dischargeReleasedAt), n.authorized || null,
+    n.notes || null, n.key || null]);
+  addSheet(wb, "Notas", [
+    {label: "NF", type: "text", width: 11},
+    {label: "Série", type: "text", width: 8},
+    {label: "Data da NF", type: "date", width: 12},
+    {label: "Empresa", width: 34},
+    {label: "CNPJ", type: "text", width: 19},
+    {label: "Produtos", type: "int", width: 11},
+    {label: "Situação da nota", width: 18},
+    {label: "Etapa", width: 22},
+    {label: "Data da descarga", type: "date", width: 15},
+    {label: "Autorizado a receber por", width: 22},
+    {label: "Observações", width: 26},
+    {label: "Chave de acesso", type: "text", width: 47}
+  ], notaRows, {tabColor: XL.gold, situationCol: "G"});
+  const notaLast = Math.max(notaRows.length + 1, 2);
 
-  /* ---------- aba Resumo (primeira) ---------- */
-  ws0.columns = [{width: 44}, {width: 30}, {width: 22}];
-  const title = ws0.addRow(["COAP — CONTROLE DE RECEBIMENTOS"]);
+  /* ----- Resumo: situação (produtos E notas) + saldos por fórmula ----- */
+  const ws = wsResumo;
+  [46, 16, 20, 20, 20].forEach((w, ix) => ws.getColumn(ix + 1).width = w);
+  const title = ws.addRow(["COAP — Controle de notas fiscais e pedidos"]);
   title.font = {bold: true, size: 15, color: {argb: XL.greenDark}};
-  ws0.mergeCells("A1:C1");
-  const sub = ws0.addRow([subtitle]);
+  ws.mergeCells(title.number, 1, title.number, 5);
+  const sub = ws.addRow([`${areaName} · Gerado em ` +
+    `${new Date().toLocaleString("pt-BR")} · ${list.length} nota(s) filtrada(s) · ` +
+    filtersDescription()]);
   sub.font = {italic: true, size: 10, color: {argb: "FF6B7A6F"}};
-  sub.alignment = {wrapText: true};
-  ws0.mergeCells("A2:C2"); ws0.getRow(2).height = 30;
-  const allItems = list.flatMap(n => n.items || []);
-  const allLots = allItems.flatMap(i => i.lots || []);
-  const byStatus = {}, byOrder = {completo: 0, parcial: 0, sem: 0};
-  for (const n of list) {
-    const st = noteStatus(n);
-    byStatus[st] = byStatus[st] || {n: 0, v: 0};
-    byStatus[st].n++; byStatus[st].v += num(n.totalValue);
-  }
-  for (const i of allItems) byOrder[i.orderType in byOrder ? i.orderType : "sem"]++;
-  const distinctOrders = new Set(allItems.flatMap(i =>
-    itemOrderNumbers(i).map(x => x.toLowerCase())));
-  const byUnit = {};
-  for (const i of allItems)
-    byUnit[i.unit || "UN"] = (byUnit[i.unit || "UN"] || 0) + num(i.received);
+  sub.alignment = {wrapText: true, vertical: "center"};
+  ws.mergeCells(sub.number, 1, sub.number, 5);
+  ws.getRow(sub.number).height = 30;
+  ws.addRow([]);
   const section = t => {
-    const row = ws0.addRow([t]);
+    const row = ws.addRow([t]);
     row.font = {bold: true, size: 12, color: {argb: "FFFFFFFF"}};
     row.eachCell(cell => cell.fill = xlFill(XL.green));
-    ws0.mergeCells(row.number, 1, row.number, 3);
-  };
-  const kv = (a, b, fmt) => {
-    const row = ws0.addRow([a, b]);
-    row.getCell(1).font = {bold: true, color: {argb: XL.green}};
-    row.getCell(1).alignment = {wrapText: true};
-    row.getCell(2).alignment = {wrapText: true};
-    if (fmt) row.getCell(2).numFmt = fmt;
+    ws.mergeCells(row.number, 1, row.number, 5);
     return row;
   };
-  section("Identificação");
-  kv("Área / escopo", areaName);
-  kv("Modelo de planilha", presetLabel);
-  kv("Filtros aplicados", filtersDescription(scope));
-  kv("Ordenação", opts.sortLabel || "Data de emissão");
-  kv("Gerado em", new Date().toLocaleString("pt-BR"));
-  section("Indicadores");
-  kv("Notas fiscais", list.length, '#,##0');
-  kv("Produtos", allItems.length, '#,##0');
-  kv("Lotes", allLots.filter(l => l.lot || l.expiry).length, '#,##0');
-  kv("Valor total das notas", list.reduce((s, n) => s + num(n.totalValue), 0),
-    '"R$" #,##0.00');
-  kv("Pedidos distintos informados", distinctOrders.size, '#,##0');
-  kv("Produtos sem pedido", byOrder.sem, '#,##0');
-  kv("Lotes vencidos", allLots.filter(l => l.expiry && expiryDays(l.expiry) < 0).length, '#,##0');
-  kv("Lotes vencendo em até 90 dias",
-    allLots.filter(l => l.expiry && expiryDays(l.expiry) >= 0 &&
-      expiryDays(l.expiry) <= 90).length, '#,##0');
-  section("Notas por etapa do fluxo");
-  for (const [key, label] of Object.entries(STAGE_LABELS)) {
-    const c = list.filter(n => noteStage(n).key === key).length;
-    if (c) kv(label, c, '#,##0');
+  const headRow = labels => {
+    const row = ws.addRow(labels);
+    row.font = {bold: true, color: {argb: XL.greenDark}};
+    row.eachCell(cell => {
+      cell.fill = xlFill("FFE6EFE7");
+      cell.alignment = {horizontal: "center", wrapText: true};
+    });
+    return row;
+  };
+  const qtyFmt = cell => { cell.numFmt = "#,##0.###"; };
+
+  section("Situação do pedido");
+  headRow(["Situação", "Produtos", "Notas"]);
+  const sitFirst = ws.rowCount + 1;
+  for (const sit of ["Falta pedido", "Pedido parcial", "Pedido completo"]) {
+    const row = ws.addRow([sit,
+      {formula: `COUNTIF(Produtos!$L$2:$L$${prodLast},A${ws.rowCount + 1})`},
+      {formula: `COUNTIF(Notas!$G$2:$G$${notaLast},A${ws.rowCount + 1})`}]);
+    row.getCell(2).numFmt = "#,##0"; row.getCell(3).numFmt = "#,##0";
   }
-  kv("Aguardando conferência",
-    list.filter(n => !n.checkedBy && n.status !== "Cancelado").length, '#,##0');
-  section("Notas por situação do recebimento (quantidade · valor)");
-  for (const [st, v] of Object.entries(byStatus)) {
-    const row = kv(st, v.n, '#,##0');
-    row.getCell(3).value = v.v;
-    row.getCell(3).numFmt = '"R$" #,##0.00';
+  const sitLast = ws.rowCount;
+  const totalRow = ws.addRow(["Total",
+    {formula: `SUM(B${sitFirst}:B${sitLast})`},
+    {formula: `SUM(C${sitFirst}:C${sitLast})`}]);
+  totalRow.font = {bold: true, color: {argb: XL.greenDark}};
+  totalRow.getCell(2).numFmt = "#,##0"; totalRow.getCell(3).numFmt = "#,##0";
+  ws.addRow([]);
+
+  const allItems = list.flatMap(n => n.items || []);
+  section("Saldo por unidade");
+  headRow(["Unidade", "Quantidade", "Qtd. com pedido", "Qtd. sem pedido"]);
+  const units = [...new Set(allItems.map(i => i.unit || "UN"))].sort();
+  for (const unit of units) {
+    const r = ws.rowCount + 1;
+    const row = ws.addRow([unit,
+      {formula: `SUMIF(Produtos!$K$2:$K$${prodLast},$A${r},Produtos!$J$2:$J$${prodLast})`},
+      {formula: `SUMIF(Produtos!$K$2:$K$${prodLast},$A${r},Produtos!$N$2:$N$${prodLast})`},
+      {formula: `SUMIF(Produtos!$K$2:$K$${prodLast},$A${r},Produtos!$O$2:$O$${prodLast})`}]);
+    [2, 3, 4].forEach(c => qtyFmt(row.getCell(c)));
   }
-  section("Produtos por tipo de pedido");
-  kv("Pedido completo", byOrder.completo, '#,##0');
-  kv("Pedido parcial", byOrder.parcial, '#,##0');
-  kv("Sem pedido", byOrder.sem, '#,##0');
-  section("Quantidade recebida por unidade");
-  for (const [u, v] of Object.entries(byUnit)) kv(u, v, '#,##0.000');
-  section("Como ler este arquivo");
-  kv("Notas", "1 linha por NF, com todos os pedidos da nota.");
-  kv("Produtos e Lotes", "Detalhe por produto/lote; valor da nota e quantidades " +
-    "do item só na 1ª linha de cada grupo, para não duplicar os totais.");
-  kv("Pedidos", "1 linha por número de pedido e produto; produto com vários " +
-    "pedidos conta quantidade/valor só na 1ª linha dele.");
-  kv("Pendências e Validades", "O que precisa de ação: recebimento pendente, " +
-    "divergência, sem pedido, lote vencido ou vencendo.");
-  ws0.pageSetup = {orientation: "portrait", paperSize: 9,
+  ws.addRow([]);
+
+  section("Saldo por produto");
+  headRow(["Produto", "Unid.", "Quantidade", "Qtd. com pedido", "Qtd. sem pedido"]);
+  const byProduct = new Map();
+  for (const i of allItems) {
+    const key = (i.product || "") + "|" + (i.unit || "UN");
+    if (!byProduct.has(key))
+      byProduct.set(key, {product: i.product || "", unit: i.unit || "UN"});
+  }
+  const products = [...byProduct.values()].sort((a, b) =>
+    a.product.localeCompare(b.product, "pt-BR"));
+  for (const {product, unit} of products) {
+    const r = ws.rowCount + 1;
+    const crit = `Produtos!$G$2:$G$${prodLast},$A${r},Produtos!$K$2:$K$${prodLast},$B${r}`;
+    const row = ws.addRow([product, unit,
+      {formula: `SUMIFS(Produtos!$J$2:$J$${prodLast},${crit})`},
+      {formula: `SUMIFS(Produtos!$N$2:$N$${prodLast},${crit})`},
+      {formula: `SUMIFS(Produtos!$O$2:$O$${prodLast},${crit})`}]);
+    [3, 4, 5].forEach(c => qtyFmt(row.getCell(c)));
+  }
+  ws.addRow([]);
+  const notes = [
+    "Como ler: Produtos tem 1 linha por produto/lote; Quantidade e Qtd. com/sem " +
+      "pedido aparecem só na 1ª linha de cada produto (lotes extras em branco), " +
+      "para os totais não duplicarem.",
+    "Qtd. com pedido soma as quantidades informadas nos pedidos; pedido completo " +
+      "sem quantidade informada conta a quantidade total; pedido parcial sem " +
+      "quantidade fica em branco (não é inventado) e não entra no saldo sem pedido.",
+    "Situação da nota: falta pedido em qualquer produto manda; senão parcial; " +
+      "senão completo. Produtos e Notas são contagens separadas e rotuladas."];
+  for (const text of notes) {
+    const row = ws.addRow([text]);
+    row.font = {italic: true, size: 10, color: {argb: "FF6B7A6F"}};
+    row.alignment = {wrapText: true, vertical: "center"};
+    ws.mergeCells(row.number, 1, row.number, 5);
+    ws.getRow(row.number).height = 30;
+  }
+  ws.pageSetup = {orientation: "portrait", paperSize: 9,
     fitToPage: true, fitToWidth: 1, fitToHeight: 0};
-  ws0.printTitleRows = "1:2";
-  ws0.headerFooter.oddFooter = "&C&9Página &P de &N · Gerado em &D";
+  ws.printTitleRows = "1:2";
+  ws.headerFooter.oddFooter = "&C&9Página &P de &N · Gerado em &D";
   return wb;
 }
 
-async function buildExcel(list, cols, opts = {}) {
-  const wb = buildExcelWorkbook(list, cols, opts);
+async function buildExcel(list) {
+  const wb = buildExcelWorkbook(list);
   const buffer = await wb.xlsx.writeBuffer();
   const blob = new Blob([buffer],
     {type: "application/vnd.openxmlformats-officedocument.spreadsheetml.sheet"});
   const a = document.createElement("a");
   a.href = URL.createObjectURL(blob);
-  const scopeName = opts.scope === "all" ? "todas-as-areas" : area;
-  a.download = `COAP-${scopeName}-${exportPreset}-${todayISO()}.xlsx`;
+  a.download = `COAP-${area}-${todayISO()}.xlsx`;
   a.click();
   URL.revokeObjectURL(a.href);
 }
 
-function buildPDF(list, layout) {
+function buildPDF(list) {
   if (!window.jspdf) throw new Error("a biblioteca do PDF não carregou. Verifique a internet.");
   const {jsPDF} = window.jspdf;
   const doc = new jsPDF({orientation: "landscape", unit: "mm", format: "a4"});
@@ -2542,28 +2290,50 @@ function buildPDF(list, layout) {
   doc.setFontSize(10); doc.setTextColor(90);
   doc.text((area === "cooperativa" ? "Recebimentos da Cooperativa" : "Compras Particulares") +
     ` · ${list.length} nota(s) · emitido em ${new Date().toLocaleDateString("pt-BR")}`, 14, 22);
-  let head, body;
-  if (layout === "grouped") {
-    head = [["NF", "Emissão", "Fornecedor", "Destinatário", "Produtos", "Valor", "Etapa", "Autorizado"]];
-    body = list.map(n => [n.nf, dateBR(n.issued), n.supplier, n.recipient,
-      n.items.map(i => `${i.product} (${fmt(i.qty)} ${i.unit}` +
-        `${i.orderType !== "sem" ? ", pedido(s) " + orderNumbersText(i) : ", sem pedido"})`).join("\n"),
-      money(n.totalValue), noteStage(n).label, n.authorized]);
-  } else {
-    head = [["NF", "Emissão", "Fornecedor", "Produto", "Pedido", "Qtd. NF", "Recebido",
-      "Lote", "Validade", "Etapa", "Autorizado"]];
-    body = detailRows(list).map(({note: n, item: i, lot: l}) =>
-      [n.nf, dateBR(n.issued), n.supplier, i.product,
-       i.orderType === "sem" ? "Sem pedido" : `${orderLabel(i.orderType)} nº ${orderNumbersText(i)}`,
-       `${fmt(i.qty)} ${i.unit}`, fmt(i.received), l.lot, dateBR(l.expiry),
-       noteStage(n).label, n.authorized]);
-  }
+  const head = [["NF", "Data", "Empresa", "Produto", "Lote", "Validade",
+    "Qtd.", "Situação do pedido", "Autorizado / descarga"]];
+  const body = detailRows(list).map(({note: n, item: i, lot: l, firstOfItem}) => [
+    n.serie ? `${n.nf}/${n.serie}` : n.nf, dateBR(n.issued), n.supplier,
+    i.product, l.lot, dateBR(l.expiry),
+    firstOfItem ? `${fmt(i.qty)} ${i.unit || ""}` : "",
+    itemOrderSituation(i) + (orderNumbersText(i)
+      ? ` nº ${orderNumbersText(i)}` : ""),
+    [n.authorized, n.dischargeReleasedAt
+      ? "descarregado " + dateBR(String(n.dischargeReleasedAt).slice(0, 10)) : ""]
+      .filter(Boolean).join(" · ")]);
   doc.autoTable({startY: 27, head, body,
-    styles: {fontSize: 7.5, cellPadding: 2, overflow: "linebreak"},
-    headStyles: {fillColor: [32, 86, 61]}, alternateRowStyles: {fillColor: [242, 247, 242]},
-    margin: {left: 10, right: 10}});
+    styles: {fontSize: 8, cellPadding: 2, overflow: "linebreak"},
+    headStyles: {fillColor: [32, 86, 61]},
+    alternateRowStyles: {fillColor: [242, 247, 242]},
+    margin: {left: 10, right: 10},
+    didDrawPage: data => {
+      doc.setFontSize(8); doc.setTextColor(120);
+      doc.text(`Página ${data.pageNumber}`,
+        doc.internal.pageSize.getWidth() - 24,
+        doc.internal.pageSize.getHeight() - 8);
+    }});
   doc.save(`COAP-${area}-${todayISO()}.pdf`);
 }
+
+$("excelBtn").onclick = async () => {
+  const list = filteredNotes();
+  if (!list.length) { toast("Nenhuma nota filtrada para exportar.", true); return; }
+  const btn = $("excelBtn"), original = btn.innerHTML;
+  btn.disabled = true; btn.textContent = "Gerando Excel...";
+  try {
+    await buildExcel(list);
+    toast(`Excel gerado com ${list.length} nota(s) filtrada(s). Confira os downloads.`);
+  } catch (e) { toast("Não consegui gerar o Excel: " + e.message, true); }
+  finally { btn.disabled = false; btn.innerHTML = original; }
+};
+$("pdfBtn").onclick = () => {
+  const list = filteredNotes();
+  if (!list.length) { toast("Nenhuma nota filtrada para exportar.", true); return; }
+  try {
+    buildPDF(list);
+    toast(`PDF gerado com ${list.length} nota(s) filtrada(s). Confira os downloads.`);
+  } catch (e) { toast("Não consegui gerar o PDF: " + e.message, true); }
+};
 
 /* ---------------- início ---------------- */
 (async function init() {
@@ -2571,12 +2341,15 @@ function buildPDF(list, layout) {
     ? "Nuvem ativa: entre de qualquer computador com seu e-mail e senha."
     : "Modo local: os dados ficam neste navegador. Ative a nuvem no config.js para acessar de qualquer PC.";
   resetUserForm();
+  if ("serviceWorker" in navigator && location.protocol.startsWith("http"))
+    navigator.serviceWorker.register("sw.js").catch(() => {});
   const user = await restoreSession();
   if (user) await enterApp(user);
   else $("loginScreen").classList.remove("hidden");
 })();
 
 /* Superfície mínima para testes automatizados da lógica */
-window.__coap = {normalizeOrderNumbers, itemOrderNumbers, orderNumbersText,
-  syncItemOrders, normalizeNoteOrders, noteStage, parseNFeXML, buildExcelWorkbook,
-  EXPORT_PRESETS, EXPORT_COLUMNS};
+window.__coap = {normalizeOrderNumbers, normalizeOrders, itemOrders,
+  itemOrderNumbers, orderNumbersText, syncItemOrders, normalizeNoteOrders,
+  noteStage, itemOrderSituation, noteOrderSituation, itemQtyWithOrder,
+  parseAccessKey, parseNFeXML, buildExcelWorkbook, buildPDF, openDanfeWithKey};
