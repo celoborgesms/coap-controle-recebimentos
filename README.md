@@ -1,6 +1,30 @@
-# COAP — Controle de Recebimentos (v2.2)
+# COAP — Controle de Recebimentos (v2.2.1)
 
-Novidades da v2.2 (compacta, no estilo do print de referência):
+Correções da v2.2.1 (sobre a v2.2 compacta aprovada):
+
+- **Observação manual separada do XML**: o campo **Observações (manual)** é o
+  texto escrito pela pessoa e é o único que sai no Excel/PDF, em uma linha.
+  As informações complementares do XML (`infCpl`) e do produto (`infAdProd`)
+  ficam só para visualização em **Mais dados** (somente leitura) e nunca vão
+  para Excel/PDF. Notas antigas: se vieram de XML, a observação antiga é
+  tratada como informação do XML; se foram cadastradas manualmente, continua
+  como observação manual. Nada é apagado.
+- **XML entra sem pedido**: o `xPed` do XML não marca mais pedido
+  automaticamente. Todos os produtos entram como **Falta pedido** e a pessoa
+  marca manualmente o que tem pedido/parcial. O número citado no XML fica
+  visível em Mais dados como "Pedido citado no XML (não aplicado)".
+- **Copiar chave** explícito no cartão e no editor, separado do Meu DANFE;
+  se a cópia automática falhar no aparelho, a chave abre selecionável para
+  copiar manualmente.
+- **Paginação**: 10 notas por página (Anterior/Próxima, "Página X de Y").
+  Excel/PDF continuam exportando todas as notas filtradas.
+- **Excel/PDF organizados**: linhas coloridas por situação (falta, parcial,
+  completo) como no exemplo, nenhuma célula com quebra de linha, logo da
+  COAP no Resumo do Excel e no cabeçalho do PDF.
+- **Paleta da logo** no site: verde 285840/17452F, dourado do milho e fundo
+  creme; cores de situação iguais no site, Excel e PDF.
+
+Base da v2.2 (compacta, no estilo do print de referência):
 
 - **Lista enxuta**: sem cartões de métricas e sem grade de metadados. O cartão
   fechado mostra só NF/série · empresa, data, situação do pedido
@@ -27,7 +51,7 @@ Novidades da v2.2 (compacta, no estilo do print de referência):
   XML com conferência, vários pedidos por produto, autorização de outra
   pessoa sem pedido, faturamento só com pedido e conferência paralela.
 
-**Ao publicar a v2.2: o ZIP NÃO traz `config.js`** — mantenha o `config.js`
+**Ao publicar a v2.2.1: o ZIP NÃO traz `config.js`** — mantenha o `config.js`
 atual do site, sem apagar nem substituir, senão a nuvem desliga.
 
 ## Histórico da v2.1
@@ -94,7 +118,7 @@ Correções desta versão:
 - `assets/logo-coap.png` — logotipo.
 - `jspdf.umd.min.js` — biblioteca do PDF (local).
 - `manifest.webmanifest`, `sw.js` — instalação/cache no celular.
-- `config.js` — onde ligar a nuvem (Supabase). **Não vai no ZIP da v2.2**:
+- `config.js` — onde ligar a nuvem (Supabase). **Não vai no ZIP da v2.2.1**:
   mantenha o arquivo atual do site.
 - `supabase-setup.sql` — script que cria o banco na nuvem (não precisa rodar de novo).
 

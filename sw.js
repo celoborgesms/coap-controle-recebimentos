@@ -1,6 +1,6 @@
 /* COAP — cache do aplicativo para abrir rápido no celular.
    Dados das notas NUNCA ficam aqui: vêm sempre da nuvem (Supabase). */
-const CACHE = "coap-recebimentos-v4";
+const CACHE = "coap-recebimentos-v5";
 const SHELL = ["./", "index.html", "styles.css", "app.js", "config.js",
   "manifest.webmanifest", "assets/logo-coap.png", "jspdf.umd.min.js"];
 
