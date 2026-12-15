@@ -1,4 +1,34 @@
-# COAP — Controle de Recebimentos (v3, nuvem ativa + celular)
+# COAP — Controle de Recebimentos (v2.1)
+
+Novidades da v2.1:
+
+- **Fluxo real da entrada**: cada nota anda pelas etapas *aguardando autorização
+  (sem pedido) → pronta p/ liberar descarga → aguardando pedido p/ faturar →
+  pronta p/ faturamento de entrada → entrada faturada*. A conferência do
+  produto é paralela (geralmente outra pessoa) e não trava as outras etapas.
+- **Sem pedido só libera a descarga com autorização de outra pessoa**
+  (o sistema bloqueia se o autorizador for você mesmo). Botões rápidos no
+  cartão da nota: *Registrar autorização*, *Liberar descarga*,
+  *Informar pedido(s)*, *Marcar entrada faturada* e *Registrar conferência*,
+  conforme a etapa. Cada nota guarda um histórico simples dessas etapas.
+- **Mais de um número de pedido por produto**: botão "+ Adicionar outro
+  pedido", colar vários separados por vírgula e a caixa **"Pedidos desta
+  nota"** no editor para aplicar o(s) número(s) a todos os produtos de uma
+  vez (com escolha quando já existe outro pedido). O pedido pode ser
+  informado depois da entrada, direto no cartão, sem abrir o editor inteiro.
+- **Mobile redesenhado**: cabeçalho compacto, abas iguais e tocáveis, busca
+  sempre visível, filtros recolhíveis com contador, chips de etapa com
+  quantidades, métricas compactas e editor em tela cheia com Salvar fixo.
+- **Excel novo**: modelos prontos (Essencial, Conferência de recebimento,
+  Pedidos, Lotes e validades, Financeiro, Completo), colunas personalizáveis
+  por categoria e 5 abas — Resumo, Notas, Produtos e Lotes, Pedidos
+  (1 linha por número de pedido) e Pendências e Validades (por etapa) —
+  sem somar valor/quantidade em duplicidade por lote ou por pedido.
+- Compatível com os dados atuais: notas antigas abrem normalmente (etapas
+  novas começam como "não feitas") e **não é preciso mexer no Supabase**
+  (a nota inteira já fica gravada em JSON na coluna `data`).
+
+## Histórico da v2
 
 Correções desta versão:
 
@@ -52,33 +82,17 @@ pessoas cadastradas verem as mesmas notas de qualquer PC:
    (`celoborgesms@gmail.com` / `abc.123`).
 3. Em **Authentication → Sign In / Providers → Email**, desative
    **"Confirm email"** (para os usuários que você cadastrar já entrarem direto).
-4. Em **Project Settings** (engrenagem), copie a **Project URL** (em **Data API**) e a
-   chave pública (em **API Keys**): pode ser a **Publishable** (`sb_publishable_...`)
-   ou a antiga **anon public** (`eyJ...`). Cole as duas nos campos de `config.js`.
-   Nunca use a chave secreta (`service_role`/`sb_secret_...`) no site.
+4. Em **Project Settings → API**, copie a **Project URL** e a chave **anon public**
+   e cole nos campos de `config.js`. Nunca use a chave `service_role` no site.
 5. Suba os arquivos de novo. A tela de login mostrará "Nuvem ativa".
 6. Entre como principal, troque a senha e cadastre as outras pessoas em
    **Cadastros e usuários** (nome, e-mail, senha inicial e permissão).
 
 Observações:
 
-- A chave pública (Publishable/anon) pode ficar no site: quem protege os dados são as regras
+- A chave `anon public` pode ficar no site: quem protege os dados são as regras
   de segurança criadas pelo SQL (só usuário cadastrado e ativo lê/grava).
 - Se você já tinha notas no modo local, baixe o backup (Cadastros e usuários →
   Backup) antes de ligar a nuvem e restaure depois de entrar na nuvem.
 - As bibliotecas (Supabase, ExcelJS, jsPDF) vêm de CDN: exportar e usar a nuvem
   exige internet.
-
-## Nuvem já configurada
-
-O `config.js` desta versão já vem com a URL e a chave pública do projeto
-Supabase do Marcelo. Basta subir os arquivos no GitHub: a tela de login
-mostra "Nuvem ativa" e os dados são os mesmos em qualquer computador/celular.
-
-## Usar no celular
-
-O layout se adapta ao navegador do celular. Para virar um "aplicativo":
-abra o site no Chrome do Android, toque nos três pontinhos e em
-**Adicionar à tela inicial** (ou **Instalar aplicativo**). O ícone da COAP
-fica na tela inicial e abre em tela cheia. No iPhone: Safari → compartilhar →
-**Adicionar à Tela de Início**.

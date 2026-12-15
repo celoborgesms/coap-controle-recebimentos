@@ -2,16 +2,10 @@
 <html lang="pt-BR">
 <head>
 <meta charset="utf-8">
-<meta name="viewport" content="width=device-width,initial-scale=1">
+<meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover">
 <meta name="theme-color" content="#17452f">
 <title>COAP | Controle de Recebimentos</title>
 <link rel="icon" href="assets/logo-coap.png">
-<link rel="manifest" href="manifest.webmanifest">
-<meta name="mobile-web-app-capable" content="yes">
-<meta name="apple-mobile-web-app-capable" content="yes">
-<meta name="apple-mobile-web-app-status-bar-style" content="black-translucent">
-<meta name="apple-mobile-web-app-title" content="COAP">
-<link rel="apple-touch-icon" href="assets/logo-coap.png">
 <link rel="stylesheet" href="styles.css">
 </head>
 <body>
@@ -45,7 +39,7 @@
     </div>
     <div class="userbox">
       <div class="user-info"><strong id="userName"></strong><span id="userRole"></span></div>
-      <button class="btn light" id="changePasswordBtn">Alterar senha</button>
+      <button class="btn light" id="changePasswordBtn" title="Alterar minha senha"><svg class="ic" viewBox="0 0 24 24" aria-hidden="true"><circle cx="8" cy="15" r="4.5"/><path d="M11.2 11.8 20 3M16.5 6.5l3 3"/></svg><span class="btn-text">Alterar senha</span></button>
       <button class="btn gold" id="logoutBtn">Sair</button>
     </div>
   </div>
@@ -54,10 +48,10 @@
 <main class="wrap">
   <div class="notice hidden" id="modeNotice"></div>
 
-  <nav class="tabs" id="mainTabs">
-    <button class="tab active" data-area="cooperativa">🏢 Recebimentos da Cooperativa</button>
-    <button class="tab" data-area="particular">👤 Compras Particulares</button>
-    <button class="tab" data-area="admin" id="adminTab">⚙️ Cadastros e usuários</button>
+  <nav class="tabs" id="mainTabs" aria-label="Áreas do sistema">
+    <button class="tab active" data-area="cooperativa"><svg class="ic" viewBox="0 0 24 24" aria-hidden="true"><path d="M4 21V5a2 2 0 0 1 2-2h8a2 2 0 0 1 2 2v16M2 21h20M8 7h2m-2 4h2m-2 4h2m4-8h0m0 4h0m0 4h0"/></svg><span class="tab-full">Recebimentos da Cooperativa</span><span class="tab-short">Cooperativa</span></button>
+    <button class="tab" data-area="particular"><svg class="ic" viewBox="0 0 24 24" aria-hidden="true"><circle cx="12" cy="8" r="4"/><path d="M4 21c1.5-4 4.5-6 8-6s6.5 2 8 6"/></svg><span class="tab-full">Compras Particulares</span><span class="tab-short">Particulares</span></button>
+    <button class="tab" data-area="admin" id="adminTab"><svg class="ic" viewBox="0 0 24 24" aria-hidden="true"><circle cx="12" cy="12" r="3.2"/><path d="M12 2.8v3M12 18.2v3M2.8 12h3M18.2 12h3M5.5 5.5l2.1 2.1M16.4 16.4l2.1 2.1M18.5 5.5l-2.1 2.1M7.6 16.4l-2.1 2.1"/></svg><span class="tab-full">Cadastros e usuários</span><span class="tab-short">Cadastros</span></button>
   </nav>
 
   <section id="notesArea">
@@ -67,21 +61,34 @@
         <div class="muted" id="areaDesc">Notas emitidas para a cooperativa e conferência com pedidos.</div>
       </div>
       <div class="actions">
-        <label class="btn secondary filelabel" id="importLabel">📥 Importar XML
+        <button class="btn primary-action" id="newBtn"><svg class="ic" viewBox="0 0 24 24" aria-hidden="true"><path d="M12 5v14M5 12h14"/></svg> Nova nota</button>
+        <label class="btn secondary filelabel" id="importLabel"><svg class="ic" viewBox="0 0 24 24" aria-hidden="true"><path d="M12 3v11m0 0 4.5-4.5M12 14 7.5 9.5M4 17v2a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2v-2"/></svg> Importar XML
           <input id="xmlFiles" type="file" accept=".xml,text/xml,application/xml" multiple hidden>
         </label>
-        <button class="btn" id="newBtn">+ Nova nota</button>
-        <button class="btn gold" id="excelBtn">📊 Exportar Excel</button>
-        <button class="btn secondary" id="pdfBtn">Exportar PDF</button>
+        <button class="btn gold" id="excelBtn"><svg class="ic" viewBox="0 0 24 24" aria-hidden="true"><path d="M4 20V10M10 20V4M16 20v-8M22 20H2"/></svg> Excel</button>
+        <button class="btn secondary" id="pdfBtn"><svg class="ic" viewBox="0 0 24 24" aria-hidden="true"><path d="M7 3h7l5 5v13a1 1 0 0 1-1 1H7a1 1 0 0 1-1-1V4a1 1 0 0 1 1-1Z"/><path d="M14 3v5h5"/></svg> PDF</button>
       </div>
     </div>
 
     <section class="grid" id="metrics"></section>
 
-    <section class="panel">
-      <div class="panel-head"><h3>Filtros, pesquisa e ordem</h3><button class="btn secondary small" id="clearFilters">Limpar filtros</button></div>
+    <section class="panel search-panel">
+      <div class="search-row">
+        <div class="field search-field"><label for="q">Pesquisar</label>
+          <div class="search-box">
+            <svg class="ic" viewBox="0 0 24 24" aria-hidden="true"><circle cx="11" cy="11" r="7"/><path d="m20 20-3.8-3.8"/></svg>
+            <input id="q" type="search" placeholder="NF, produto, fornecedor, lote, pedido...">
+          </div>
+        </div>
+        <button class="btn secondary" id="toggleFilters" aria-expanded="false" aria-controls="filtersBody">
+          <svg class="ic" viewBox="0 0 24 24" aria-hidden="true"><path d="M4 6h16M7 12h10M10 18h4"/></svg>
+          Filtros <span class="filter-badge hidden" id="filterBadge">0</span>
+        </button>
+      </div>
+      <div class="quick-chips" id="quickChips" role="group" aria-label="Atalhos de categoria"></div>
+      <div id="filtersBody" class="filters-body">
+      <div class="panel-head filters-head"><h3>Filtros e ordem</h3><button class="btn secondary small" id="clearFilters">Limpar filtros</button></div>
       <div class="filters">
-        <div class="field wide"><label>Pesquisar</label><input id="q" placeholder="NF, chave, produto, fornecedor, lote, pedido..."></div>
         <div class="field"><label>Fornecedor</label><input id="supplierFilter" placeholder="Nome do fornecedor"></div>
         <div class="field"><label>Destinatário / Cooperado</label><input id="memberFilter" placeholder="Nome"></div>
         <div class="field"><label>Produto</label><input id="productFilter" placeholder="Nome do produto"></div>
@@ -93,6 +100,16 @@
         <div class="field"><label>Situação</label><select id="statusFilter">
           <option value="">Todas</option><option>Aguardando recebimento</option><option>Recebimento parcial</option>
           <option>Recebimento completo</option><option>Com divergência</option><option>Cancelado</option>
+        </select></div>
+        <div class="field"><label>Etapa do fluxo</label><select id="stageFilter">
+          <option value="">Todas as etapas</option>
+          <option value="aguardando-autorizacao">Sem pedido — aguardando autorização</option>
+          <option value="pronta-descarga">Pronta p/ liberar descarga</option>
+          <option value="aguardando-pedido">Aguardando pedido p/ faturar</option>
+          <option value="pronta-faturamento">Pronta p/ faturamento de entrada</option>
+          <option value="faturada">Entrada faturada</option>
+          <option value="divergencia">Com divergência</option>
+          <option value="cancelado">Cancelado</option>
         </select></div>
         <div class="field"><label>Autorizado por</label><input id="authorizedFilter" placeholder="Nome"></div>
         <div class="field"><label>Emissão de</label><input id="from" type="date"></div>
@@ -109,13 +126,14 @@
           <option value="asc">Mais antigos / menores primeiro</option>
         </select></div>
       </div>
-      <div class="row" style="margin-top:12px"><span class="muted" id="resultCount"></span></div>
+      </div>
+      <div class="row filters-foot"><span class="muted" id="resultCount"></span></div>
     </section>
 
     <section class="panel">
       <div class="panel-head">
         <h3>Notas fiscais</h3>
-        <span class="muted">Cada NF aparece uma vez. Clique em “Ver produtos” para abrir os itens dela.</span>
+        <span class="muted notes-hint">Cada NF aparece uma vez. Toque em “Ver produtos” para abrir os itens.</span>
       </div>
       <div id="noteList"></div>
       <div class="empty hidden" id="empty">Nenhuma nota nesta área com esses filtros.<br>Importe um XML ou cadastre uma nota manualmente.</div>
@@ -163,8 +181,8 @@
       <h3>Backup</h3>
       <p class="muted">Baixe uma cópia de todas as notas e cadastros em arquivo JSON, ou restaure uma cópia anterior.</p>
       <div class="row">
-        <button class="btn secondary" id="backupBtn">⬇ Baixar backup (JSON)</button>
-        <label class="btn secondary filelabel">⬆ Restaurar backup
+        <button class="btn secondary" id="backupBtn">Baixar backup (JSON)</button>
+        <label class="btn secondary filelabel">Restaurar backup
           <input id="backupFile" type="file" accept=".json,application/json" hidden>
         </label>
       </div>
