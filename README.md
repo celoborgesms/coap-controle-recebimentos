@@ -1,4 +1,42 @@
-# COAP — Controle de Recebimentos (v2.2.1)
+# COAP — Controle de Recebimentos (v2.2.2)
+
+Novidades da v2.2.2:
+
+- **Notificações (modo nuvem)**: sino no topo com contador. Quando **outra
+  pessoa** acrescenta uma nota ou um número de pedido (também autorização,
+  descarga, faturamento e conferência), aparece aviso na tela e fica guardado
+  no painel do sino, com quem fez, NF, produto/pedido e horário. Tocar na
+  notificação leva à nota. A verificação é a cada 30 segundos com o app
+  aberto (consulta enxuta: só id/data de alteração; os dados completos só das
+  notas que mudaram). Nada muda no Supabase. A própria ação não notifica e a
+  abertura do app não notifica o que já existia. No painel dá para **ativar
+  os avisos deste aparelho** (notificação do sistema com o app aberto ou em
+  segundo plano recente). Com o app fechado de vez, aviso de verdade exigiria
+  um servidor de push — isso não é prometido. Lidas/não lidas ficam neste
+  aparelho, por usuário. No modo local não há sino.
+- **Pedido por produto**: em **Informar pedido(s)**, cada número de pedido tem
+  a seleção de em qual(is) produto(s) entra, com quantidade neste pedido e
+  tipo completo/parcial. Dá para adicionar vários pedidos, um produto pode
+  receber vários e um pedido pode ir para vários produtos. Os pedidos que já
+  existem vêm marcados; remover um existente pede confirmação.
+- **Correção do parcial zerado**: nota com um produto parcial e outro sem
+  pedido agora conta nos dois chips (Falta pedido **e** Pedido parcial) e o
+  cartão mostra os dois selos e o progresso "1 de 2 produtos com pedido".
+  A situação do produto também é calculada pela quantidade: se a soma das
+  quantidades de todos os pedidos é menor que a do produto, é parcial; se
+  cobre, é completo.
+- **Botão único "+ Registrar nota"**: abre a escolha **Importar XML da NF-e**
+  (um ou vários, conferência um a um, produtos sem pedido) ou **Cadastrar
+  manualmente**.
+- **Leitura melhor**: progresso de produtos com pedido, próxima ação no
+  cartão, produtos expandidos com quantidade com/sem pedido e os pedidos de
+  cada produto em destaque.
+
+**Ao publicar a v2.2.2: o ZIP NÃO traz `config.js`** — mantenha o `config.js`
+atual do site, sem apagar nem substituir, senão a nuvem desliga. Nada muda
+no Supabase.
+
+## Histórico da v2.2.1
 
 Correções da v2.2.1 (sobre a v2.2 compacta aprovada):
 
@@ -51,8 +89,6 @@ Base da v2.2 (compacta, no estilo do print de referência):
   XML com conferência, vários pedidos por produto, autorização de outra
   pessoa sem pedido, faturamento só com pedido e conferência paralela.
 
-**Ao publicar a v2.2.1: o ZIP NÃO traz `config.js`** — mantenha o `config.js`
-atual do site, sem apagar nem substituir, senão a nuvem desliga.
 
 ## Histórico da v2.1
 
@@ -118,7 +154,7 @@ Correções desta versão:
 - `assets/logo-coap.png` — logotipo.
 - `jspdf.umd.min.js` — biblioteca do PDF (local).
 - `manifest.webmanifest`, `sw.js` — instalação/cache no celular.
-- `config.js` — onde ligar a nuvem (Supabase). **Não vai no ZIP da v2.2.1**:
+- `config.js` — onde ligar a nuvem (Supabase). **Não vai no ZIP da v2.2.2**:
   mantenha o arquivo atual do site.
 - `supabase-setup.sql` — script que cria o banco na nuvem (não precisa rodar de novo).
 

@@ -1,4 +1,12 @@
-/* COAP — Controle de Recebimentos v2.2.1 (compacta, correções)
+/* COAP — Controle de Recebimentos v2.2.2
+   - Notificações na nuvem: outra pessoa acrescentou nota/pedido
+     (verificação leve a cada 30s com o app aberto; sino + lista)
+   - Informar pedido(s) escolhendo em qual(is) produto(s) cada
+     número entra (vários pedidos × vários produtos)
+   - Correção: chip "Pedido parcial" zerado em nota mista — chips
+     contam notas que TÊM produto na situação (podem se sobrepor)
+   - Botão único "+ Registrar nota" (XML ou manual)
+   - v2.2.1 (compacta, correções)
    - Observação manual separada das informações do XML (infCpl/infAdProd):
      só a manual sai no Excel/PDF, em uma linha; XML fica em "Mais dados"
    - XML entra SEM pedido (xPed vira só referência em "Mais dados");
@@ -35,7 +43,8 @@ const LS = {
   people: "coap_autorizadores_v2",
   oldPeople: "coap_autorizadores_v1",
   users: "coap_usuarios_v2",
-  session: "coap_sessao_v2"
+  session: "coap_sessao_v2",
+  notifications: "coap_notificacoes_v1_"
 };
 const ADMIN_EMAIL = "celoborgesms@gmail.com";
 const ADMIN_INITIAL_PASSWORD = "abc.123"; // troque no primeiro acesso (botão "Alterar senha")
@@ -98,12 +107,13 @@ async function sha256(text) {
   return "fb" + (h2 >>> 0).toString(16) + (h1 >>> 0).toString(16);
 }
 let toastTimer = null;
-function toast(msg, isError) {
+function toast(msg, isError, ms) {
   const t = $("toast");
   t.textContent = msg;
   t.className = "toast" + (isError ? " error" : "");
+  t.onclick = null;
   clearTimeout(toastTimer);
-  toastTimer = setTimeout(() => t.classList.add("hidden"), 4200);
+  toastTimer = setTimeout(() => t.classList.add("hidden"), ms || 4200);
 }
 const canEdit = () => me && (me.role === "admin" || me.role === "operador");
 const isAdmin = () => me && me.role === "admin";
@@ -120,7 +130,9 @@ const ICONS = {
   warn: '<path d="M12 3 2.5 20h19Z"/><path d="M12 10v4M12 17.2h.01"/>',
   check: '<path d="m4.5 12.5 5 5 10-11"/>',
   download: '<path d="M12 3v11m0 0 4.5-4.5M12 14 7.5 9.5M4 17v2a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2v-2"/>',
-  chevron: '<path d="m6 9 6 6 6-6"/>'
+  chevron: '<path d="m6 9 6 6 6-6"/>',
+  bell: '<path d="M18 9a6 6 0 1 0-12 0c0 6-2.5 7-2.5 7h17S18 15 18 9"/><path d="M10 20a2.2 2.2 0 0 0 4 0"/>',
+  upload: '<path d="M12 16V5m0 0L7.5 9.5M12 5l4.5 4.5M4 19h16"/>'
 };
 const icon = name => `<svg class="ic" viewBox="0 0 24 24" aria-hidden="true">${ICONS[name] || ""}</svg>`;
 
@@ -186,23 +198,51 @@ function syncItemOrders(item) {
 function itemOrderSituation(item) {
   if (!item || item.orderType === "sem" || !itemOrderNumbers(item).length)
     return "Falta pedido";
+  // Quantidade manda quando ela é conhecida: soma das qtds. dos
+  // pedidos cobrindo o produto = completo; abaixo do total (com a
+  // qtd. de TODOS os pedidos informada) = parcial, mesmo se o tipo
+  // marcado disser outra coisa. Sem qtd. informada, vale o tipo.
+  const orders = itemOrders(item);
+  const total = num(item.qty);
+  const informed = orders.filter(o => o.qty !== "" && o.qty != null);
+  if (total > 0 && informed.length) {
+    const sum = informed.reduce((acc, o) => acc + num(o.qty), 0);
+    if (sum >= total - 1e-9) return "Pedido completo";
+    if (informed.length === orders.length) return "Pedido parcial";
+  }
   return item.orderType === "parcial" ? "Pedido parcial" : "Pedido completo";
 }
-/* Situação da NOTA (chips/Excel): falta em qualquer produto manda;
-   senão parcial; senão completo. Contagens somam o total de notas. */
+/* Situações PRESENTES na nota (pode ser mista: 1 produto parcial +
+   1 sem pedido). Chips/filtro contam notas que TÊM produto naquela
+   situação — as contagens podem se sobrepor e "Todas" é o total.
+   (Antes "Falta pedido" mandava na nota inteira e o chip Parcial
+   mostrava 0 mesmo havendo produto parcial: bug relatado.) */
+const SITUATION_ORDER = ["Falta pedido", "Pedido parcial", "Pedido completo"];
+function noteSituations(n) {
+  const sits = [...new Set((n.items || []).map(itemOrderSituation))];
+  return SITUATION_ORDER.filter(s => sits.includes(s));
+}
+const noteHasSituation = (n, sit) => noteSituations(n).includes(sit);
+const noteSituationText = n => noteSituations(n).join(" + ") || "Falta pedido";
+/* Situação resumida da nota (cor da borda/Excel): a mais urgente. */
 function noteOrderSituation(n) {
-  const sits = (n.items || []).map(itemOrderSituation);
-  if (!sits.length || sits.includes("Falta pedido")) return "Falta pedido";
-  if (sits.includes("Pedido parcial")) return "Pedido parcial";
-  return "Pedido completo";
+  return noteSituations(n)[0] || "Falta pedido";
+}
+function noteOrderProgress(n) {
+  const items = n.items || [];
+  const withOrder = items.filter(i =>
+    itemOrderSituation(i) !== "Falta pedido").length;
+  return {withOrder, total: items.length};
 }
 /* Qtd. com pedido: soma das qtds informadas; completo sem qtd = total;
    parcial sem qtd = null (em branco, não inventa). */
 function itemQtyWithOrder(item) {
   if (itemOrderSituation(item) === "Falta pedido") return 0;
   const informed = itemOrders(item).filter(o => o.qty !== "" && o.qty != null);
-  if (informed.length) return informed.reduce((sum, o) => sum + num(o.qty), 0);
-  return item.orderType === "completo" ? num(item.qty) : null;
+  if (informed.length)
+    return Math.min(informed.reduce((sum, o) => sum + num(o.qty), 0),
+      num(item.qty) || Infinity);
+  return itemOrderSituation(item) === "Pedido completo" ? num(item.qty) : null;
 }
 /* Observação: manual (da pessoa, sai no Excel/PDF) × XML (infCpl,
    só visualização em "Mais dados"). Legado note.notes: se a nota veio
@@ -415,23 +455,34 @@ async function persistNote(note) {
       created_by: me ? me.id : null
     });
     if (error) throw new Error(error.message);
+    // marca a própria gravação: a verificação de notificações não
+    // avisa a pessoa do que ela mesma acabou de fazer
+    ownSaves.set(note.id, note.updatedAt);
+    noteMeta.set(note.id, {updated_at: note.updatedAt,
+      created_by: me ? me.id : null});
   } else saveLocal();
 }
 async function removeNotePersist(id) {
   if (CLOUD) {
     const {error} = await sb.from("notes").delete().eq("id", id);
     if (error) throw new Error(error.message);
+    ownDeletes.add(id);
+    noteMeta.delete(id);
   } else saveLocal();
 }
 async function loadData() {
   if (CLOUD) {
     const [n, p] = await Promise.all([
-      sb.from("notes").select("data").order("updated_at", {ascending: false}),
+      sb.from("notes").select("id,updated_at,created_by,data")
+        .order("updated_at", {ascending: false}),
       sb.from("authorized_people").select("id,name").order("name")
     ]);
     if (n.error) throw new Error(n.error.message);
     if (p.error) throw new Error(p.error.message);
     notes = (n.data || []).map(r => normalizeNoteOrders(r.data));
+    if (!notifBaselineReady)
+      noteMeta = new Map((n.data || []).map(r =>
+        [r.id, {updated_at: r.updated_at, created_by: r.created_by}]));
     peopleRows = p.data || [];
     people = peopleRows.map(r => r.name);
   } else {
@@ -494,8 +545,8 @@ async function enterApp(user) {
   $("userName").textContent = me.name;
   $("userRole").textContent = me.email + " · " + roleLabel(me.role);
   $("adminTab").style.display = isAdmin() ? "" : "none";
-  $("importLabel").style.display = canEdit() ? "" : "none";
-  $("newBtn").style.display = canEdit() ? "" : "none";
+  $("registerBtn").style.display = canEdit() ? "" : "none";
+  $("bellBtn").classList.toggle("hidden", !CLOUD);
   const notice = $("modeNotice");
   if (CLOUD) {
     notice.className = "notice ok";
@@ -510,6 +561,17 @@ async function enterApp(user) {
   catch (e) { toast("Erro ao carregar os dados: " + e.message, true); }
   render();
   if (isAdmin()) renderAdmin();
+  if (CLOUD) {
+    // nomes de quem fez cada coisa (para as notificações)
+    try {
+      const {data: profs} = await sb.from("profiles").select("id,name");
+      (profs || []).forEach(pr => profileNames.set(pr.id, pr.name));
+    } catch { /* sem nomes, a notificação usa o histórico da nota */ }
+    loadNotifications();
+    notifBaselineReady = true; // o que já existe não vira notificação
+    updateBell();
+    startNotificationPolling();
+  }
 }
 $("loginForm").onsubmit = async e => {
   e.preventDefault();
@@ -555,6 +617,305 @@ $("changePasswordBtn").onclick = () => {
     } catch (err) { toast(err.message, true); }
   };
 };
+
+
+/* ---------------- notificações (modo nuvem) ----------------
+   Sem mudar nada no Supabase: a cada 30s, com o app aberto e a aba
+   visível, busca só id/updated_at/created_by das notas (consulta
+   enxuta) e baixa os dados completos apenas das que mudaram.
+   Compara com a foto anterior: nota nova, pedido acrescentado,
+   autorização, descarga, faturamento e conferência de OUTRA pessoa
+   viram notificação (sino com contador + aviso na tela). A própria
+   ação não notifica, e a carga inicial é a linha de base.
+   Push com o app fechado exigiria servidor: não é prometido.     */
+let noteMeta = new Map();       // id -> {updated_at, created_by}
+let ownSaves = new Map();       // id -> updatedAt da minha gravação
+let ownDeletes = new Set();
+let profileNames = new Map();   // id do usuário -> nome
+let notifications = [];         // [{id,type,title,body,who,noteId,area,at,read}]
+let notifTimer = null, notifChecking = false, notifBaselineReady = false;
+const NOTIF_POLL_MS = 30000;
+const notifStorageKey = () => LS.notifications + (me ? me.id : "anon");
+function loadNotifications() {
+  try {
+    notifications = JSON.parse(
+      localStorage.getItem(notifStorageKey()) || "[]");
+    if (!Array.isArray(notifications)) notifications = [];
+  } catch { notifications = []; }
+}
+function saveNotifications() {
+  notifications = notifications.slice(0, 100);
+  try { localStorage.setItem(notifStorageKey(),
+    JSON.stringify(notifications)); } catch {}
+}
+function updateBell() {
+  const unread = notifications.filter(x => !x.read).length;
+  const badge = $("bellBadge");
+  if (!badge) return;
+  badge.textContent = unread > 99 ? "99+" : unread;
+  badge.classList.toggle("hidden", !unread);
+  $("bellBtn").setAttribute("aria-label",
+    unread ? `Notificações, ${unread} não lida(s)` : "Notificações");
+}
+const whoName = (userId, fallback) =>
+  (userId && profileNames.get(userId)) || fallback || "Outra pessoa";
+function lastHistoryBy(note, events) {
+  const h = [...(note.history || [])].reverse()
+    .find(x => !events || events.includes(x.event));
+  return h ? h.by : "";
+}
+function diffRemoteNote(oldNote, newNote, meta) {
+  const events = [];
+  const nf = "NF " + (newNote.nf || "—");
+  if (!oldNote) {
+    const who = whoName(meta && meta.created_by,
+      lastHistoryBy(newNote, ["Nota registrada"]));
+    const prog = noteOrderProgress(newNote);
+    events.push({type: "nota-nova", who,
+      title: "Nota nova acrescentada",
+      body: `${nf} · ${newNote.supplier || "empresa não informada"} · ` +
+        `${prog.total} produto(s), ${prog.withOrder} com pedido`});
+    return events;
+  }
+  // pedidos acrescentados (número novo naquele produto)
+  const oldItems = new Map((oldNote.items || []).map(i => [i.id, i]));
+  for (const item of (newNote.items || [])) {
+    const old = oldItems.get(item.id) ||
+      (oldNote.items || []).find(i => i.product === item.product);
+    const oldNums = new Set(old
+      ? itemOrderNumbers(old).map(x => x.toLowerCase()) : []);
+    const added = itemOrderNumbers(item)
+      .filter(x => !oldNums.has(x.toLowerCase()));
+    if (added.length) events.push({type: "pedido", who:
+      whoName(null, lastHistoryBy(newNote, ["Pedido informado"])),
+      title: "Pedido acrescentado",
+      body: `Pedido ${added.join(", ")} em ${item.product || "produto"} (${nf})`});
+  }
+  if (newNote.authorized && newNote.authorized !== oldNote.authorized)
+    events.push({type: "autorizacao", who:
+      whoName(null, newNote.authorizationRegisteredBy),
+      title: "Autorização registrada",
+      body: `${nf} autorizada por ${newNote.authorized}`});
+  if (newNote.dischargeReleasedAt && !oldNote.dischargeReleasedAt)
+    events.push({type: "descarga", who:
+      whoName(null, newNote.dischargeReleasedBy),
+      title: "Descarga liberada", body: `${nf} · ${newNote.supplier || ""}`});
+  if (newNote.entryBilledAt && !oldNote.entryBilledAt)
+    events.push({type: "faturamento", who:
+      whoName(null, newNote.entryBilledBy),
+      title: "Entrada faturada", body: `${nf} · ${newNote.supplier || ""}`});
+  if (newNote.checkedBy && newNote.checkedBy !== oldNote.checkedBy)
+    events.push({type: "conferencia", who: whoName(null, newNote.checkedBy),
+      title: "Conferência registrada",
+      body: `${nf} conferida por ${newNote.checkedBy}`});
+  return events;
+}
+/* Aplica a foto vinda da nuvem: gera notificações do que outra
+   pessoa fez, atualiza a lista sem apagar filtros/página e devolve
+   as notificações criadas. rows: [{id,updated_at,created_by,data}] */
+function applyRemoteRows(rows) {
+  const created = [];
+  if (!notifBaselineReady) {
+    noteMeta = new Map(rows.map(r =>
+      [r.id, {updated_at: r.updated_at, created_by: r.created_by}]));
+    notifBaselineReady = true;
+    return created;
+  }
+  const seen = new Set();
+  let changedList = false;
+  for (const row of rows) {
+    seen.add(row.id);
+    const meta = noteMeta.get(row.id);
+    const isNew = !meta;
+    const isChanged = meta && meta.updated_at !== row.updated_at;
+    if (!isNew && !isChanged) continue;
+    if (!row.data) continue; // sem dados não dá para comparar
+    const newNote = normalizeNoteOrders(
+      JSON.parse(JSON.stringify(row.data)));
+    const oldNote = notes.find(n => n.id === row.id) || null;
+    const mine = (me && row.created_by === me.id && isNew) ||
+      ownSaves.get(row.id) === row.updated_at;
+    if (!mine) {
+      for (const ev of diffRemoteNote(oldNote, newNote, row)) {
+        const notif = {id: `${row.id}|${row.updated_at}|${ev.type}|${ev.body}`,
+          ...ev, noteId: row.id, area: newNote.area,
+          at: new Date().toISOString(), read: false};
+        if (!notifications.some(x => x.id === notif.id)) {
+          notifications.unshift(notif);
+          created.push(notif);
+        }
+      }
+    }
+    const idx = notes.findIndex(n => n.id === row.id);
+    if (idx >= 0) notes[idx] = newNote; else notes.unshift(newNote);
+    noteMeta.set(row.id,
+      {updated_at: row.updated_at, created_by: row.created_by});
+    changedList = true;
+  }
+  for (const id of [...noteMeta.keys()]) {
+    if (seen.has(id)) continue;
+    const oldNote = notes.find(n => n.id === id);
+    noteMeta.delete(id);
+    notes = notes.filter(n => n.id !== id);
+    expanded.delete(id);
+    changedList = true;
+    if (oldNote && !ownDeletes.has(id)) {
+      const notif = {id: `${id}|excluida|${Date.now()}`, type: "excluida",
+        who: "Outra pessoa", title: "Nota excluída",
+        body: `NF ${oldNote.nf || "—"} · ${oldNote.supplier || ""}`,
+        noteId: id, area: oldNote.area,
+        at: new Date().toISOString(), read: false};
+      notifications.unshift(notif);
+      created.push(notif);
+    }
+    ownDeletes.delete(id);
+  }
+  if (changedList) render();
+  if (created.length) {
+    saveNotifications();
+    updateBell();
+    announceNotifications(created);
+  }
+  return created;
+}
+function announceNotifications(created) {
+  const first = created[0];
+  const msg = created.length === 1
+    ? `${first.title}: ${first.body}`
+    : `${created.length} novidades no COAP. Toque no sino para ver.`;
+  toast(msg, false, 9000);
+  const t = $("toast");
+  t.style.cursor = "pointer";
+  t.onclick = () => { t.classList.add("hidden"); openNotifications(); };
+  // aviso do sistema só com permissão e app em segundo plano
+  if (document.hidden && "Notification" in window &&
+      Notification.permission === "granted") {
+    const title = "COAP — " + first.title;
+    const opts = {body: created.length === 1 ? first.body : msg,
+      icon: "assets/logo-coap.png", tag: "coap-notificacao"};
+    if (navigator.serviceWorker && navigator.serviceWorker.ready) {
+      navigator.serviceWorker.ready
+        .then(reg => reg.showNotification(title, opts))
+        .catch(() => { try { new Notification(title, opts); } catch {} });
+    } else {
+      try { new Notification(title, opts); } catch {}
+    }
+  }
+}
+async function pollNotifications() {
+  if (!CLOUD || !me || document.hidden || notifChecking) return;
+  notifChecking = true;
+  try {
+    const {data: metas, error} = await sb.from("notes")
+      .select("id,updated_at,created_by");
+    if (error) throw new Error(error.message);
+    const rows = metas || [];
+    const needData = rows.filter(r => {
+      const meta = noteMeta.get(r.id);
+      return !meta || meta.updated_at !== r.updated_at;
+    }).map(r => r.id);
+    let dataById = new Map();
+    if (needData.length) {
+      const {data, error: e2} = await sb.from("notes")
+        .select("id,data").in("id", needData);
+      if (e2) throw new Error(e2.message);
+      dataById = new Map((data || []).map(r => [r.id, r.data]));
+    }
+    applyRemoteRows(rows.map(r => ({...r, data: dataById.get(r.id)})));
+  } catch { /* rede instável: tenta de novo no próximo ciclo */ }
+  finally { notifChecking = false; }
+}
+function startNotificationPolling() {
+  if (notifTimer) clearInterval(notifTimer);
+  notifTimer = setInterval(pollNotifications, NOTIF_POLL_MS);
+}
+document.addEventListener("visibilitychange", () => {
+  if (!document.hidden && CLOUD && me) pollNotifications();
+});
+window.addEventListener("online", () => {
+  if (CLOUD && me) pollNotifications();
+});
+window.goToNotification = notifId => {
+  const notif = notifications.find(x => x.id === notifId);
+  if (!notif) return;
+  notif.read = true;
+  saveNotifications(); updateBell();
+  modalOnClose = null; closeModal();
+  const note = notes.find(n => n.id === notif.noteId);
+  if (!note) { toast("Esta nota não está mais na lista.", true); return; }
+  area = note.area;
+  quickOrder = "";
+  ["q","supplierFilter","memberFilter","productFilter","authorizedFilter",
+   "statusFilter","orderFilter","orderNumberFilter","stageFilter","from","to"]
+    .forEach(id => { const el = $(id); if (el) el.value = ""; });
+  currentPage = 1;
+  // acha a página da nota na lista filtrada (sem filtros: ordem atual)
+  const list = filteredNotes();
+  const ix = list.findIndex(n => n.id === note.id);
+  if (ix >= 0) currentPage = Math.floor(ix / PAGE_SIZE) + 1;
+  expanded.add(note.id);
+  highlightNoteId = note.id;
+  render();
+  const el = document.getElementById("note-" + note.id);
+  if (el) el.scrollIntoView({behavior: "smooth", block: "center"});
+  setTimeout(() => { highlightNoteId = ""; render(); }, 6000);
+};
+function openNotifications() {
+  if (!CLOUD) return;
+  const perm = "Notification" in window ? Notification.permission : "denied";
+  const permText = perm === "granted"
+    ? "Avisos deste aparelho ativados: com o app aberto ou em segundo " +
+      "plano recente, você recebe o aviso do sistema. Com o app fechado " +
+      "de vez, só um servidor de push avisaria — isso o sistema não faz."
+    : perm === "denied"
+      ? "Os avisos deste aparelho estão bloqueados no navegador. O sino " +
+        "e o aviso dentro do app continuam funcionando."
+      : "Ative para receber o aviso do sistema neste aparelho quando " +
+        "outra pessoa acrescentar nota ou pedido (com o app aberto ou " +
+        "em segundo plano recente; fechado de vez, exigiria servidor).";
+  openModal("Notificações", `
+    <p class="muted" style="margin-top:0">Avisos quando outra pessoa
+    acrescenta nota, pedido, autorização, descarga, faturamento ou
+    conferência. Verificação a cada 30 segundos com o app aberto.</p>
+    <div class="notif-perm">
+      <span>${permText}</span>
+      ${perm === "default"
+        ? `<button class="btn secondary small" id="notifEnable">Ativar avisos neste aparelho</button>` : ""}
+    </div>
+    <div class="notif-actions">
+      <button class="smallbtn" id="notifCheckNow">Verificar agora</button>
+      ${notifications.some(x => !x.read)
+        ? `<button class="smallbtn" id="notifReadAll">Marcar todas como lidas</button>` : ""}
+    </div>
+    <div class="notif-list">
+      ${notifications.length ? notifications.map(x => `
+        <button type="button" class="notif-item ${x.read ? "" : "unread"}"
+          onclick="goToNotification('${esc(x.id)}')">
+          <span class="notif-dot" aria-hidden="true"></span>
+          <span class="notif-main"><b>${esc(x.title)}</b>
+            <span>${esc(x.body)}</span>
+            <small>${esc(x.who || "")} · ${dateTimeBR(x.at)}</small></span>
+        </button>`).join("")
+        : `<p class="muted">Nenhuma notificação ainda. Quando outra pessoa
+           acrescentar uma nota ou um pedido, aparece aqui.</p>`}
+    </div>`);
+  const enable = $("notifEnable");
+  if (enable) enable.onclick = async () => {
+    try { await Notification.requestPermission(); } catch {}
+    openNotifications();
+  };
+  $("notifCheckNow").onclick = async () => {
+    await pollNotifications();
+    openNotifications();
+  };
+  const readAll = $("notifReadAll");
+  if (readAll) readAll.onclick = () => {
+    notifications.forEach(x => x.read = true);
+    saveNotifications(); updateBell(); openNotifications();
+  };
+}
+window.openNotifications = openNotifications;
+$("bellBtn").onclick = () => openNotifications();
 
 /* ---------------- leitura do XML da NF-e ----------------
    Lê os campos estruturados (inclusive <rastro> com lote,
@@ -725,12 +1086,14 @@ function parseNFeXML(xmlText, sourceName) {
 
 /* ---------------- filtros, ordem e listagem agrupada ---------------- */
 const fval = id => $(id).value.trim();
+const foldText = v => String(v || "").toLowerCase()
+  .normalize("NFD").replace(/[\u0300-\u036f]/g, "");
 function noteSearchText(n) {
-  return [n.nf, n.serie, n.key, n.supplier, n.recipient, n.authorized, n.checkedBy,
-    manualNotesOf(n),
+  return foldText([n.nf, n.serie, n.key, n.supplier, n.recipient, n.authorized,
+    n.checkedBy, manualNotesOf(n), noteSituationText(n),
     noteStage(n).label, n.dischargeReleasedBy, n.entryBilledBy,
     ...(n.items || []).flatMap(i => [i.product, i.productCode, orderNumbersText(i),
-      ...(i.lots || []).map(l => l.lot)])].join(" ").toLowerCase();
+      ...(i.lots || []).map(l => l.lot)])].join(" "));
 }
 function sortNotes(list, sortBy, dir) {
   const mul = dir === "asc" ? 1 : -1;
@@ -768,26 +1131,28 @@ function sortNotes(list, sortBy, dir) {
     return String(b.issued || "").localeCompare(String(a.issued || ""));
   });
 }
+const ORDER_FILTER_SITUATION = {completo: "Pedido completo",
+  parcial: "Pedido parcial", sem: "Falta pedido"};
 function filteredNotes() {
-  const q = fval("q").toLowerCase(), sup = fval("supplierFilter").toLowerCase(),
-    mem = fval("memberFilter").toLowerCase(), prod = fval("productFilter").toLowerCase(),
-    auth = fval("authorizedFilter").toLowerCase(), st = fval("statusFilter"),
+  const q = foldText(fval("q")), sup = foldText(fval("supplierFilter")),
+    mem = foldText(fval("memberFilter")), prod = foldText(fval("productFilter")),
+    auth = foldText(fval("authorizedFilter")), st = fval("statusFilter"),
     ord = fval("orderFilter"), ordNum = fval("orderNumberFilter").toLowerCase(),
     from = fval("from"), to = fval("to");
   const list = notes.filter(n => n.area === area).filter(n =>
     (!q || noteSearchText(n).includes(q)) &&
-    (!sup || (n.supplier || "").toLowerCase().includes(sup)) &&
-    (!mem || (n.recipient || "").toLowerCase().includes(mem)) &&
-    (!prod || (n.items || []).some(i => (i.product || "").toLowerCase().includes(prod))) &&
-    (!auth || (n.authorized || "").toLowerCase().includes(auth)) &&
+    (!sup || foldText(n.supplier).includes(sup)) &&
+    (!mem || foldText(n.recipient).includes(mem)) &&
+    (!prod || (n.items || []).some(i => foldText(i.product).includes(prod))) &&
+    (!auth || foldText(n.authorized).includes(auth)) &&
     (!st || noteStatus(n) === st) &&
-    (!ord || (n.items || []).some(i => i.orderType === ord)) &&
+    (!ord || noteHasSituation(n, ORDER_FILTER_SITUATION[ord])) &&
     (!ordNum || (n.items || []).some(i =>
       itemOrderNumbers(i).some(x => x.toLowerCase().includes(ordNum)))) &&
-    (!quickOrder || noteOrderSituation(n) === quickOrder) &&
+    (!quickOrder || noteHasSituation(n, quickOrder)) &&
     (!fval("stageFilter") || noteStage(n).key === fval("stageFilter")) &&
-    (!from || !n.issued || n.issued >= from) &&
-    (!to || !n.issued || n.issued <= to));
+    (!from || (n.issued && n.issued >= from)) &&
+    (!to || (n.issued && n.issued <= to)));
   return sortNotes(list, fval("sortBy"), fval("sortDir"));
 }
 function expiryDays(expiry) {
@@ -809,19 +1174,21 @@ function statusPill(s) {
 }
 function orderPill(i) {
   const nums = itemOrderNumbers(i);
+  const sit = itemOrderSituation(i);
   const label = nums.length > 1 ? "Pedidos nº " : "Pedido nº ";
-  if (i.orderType === "completo")
+  if (sit === "Pedido completo")
     return `<span class="pill">${nums.length ? label + esc(nums.join(", ")) : "Pedido completo"}</span>`;
-  if (i.orderType === "parcial")
+  if (sit === "Pedido parcial")
     return `<span class="pill gold">Parcial${nums.length ? " · " + label.toLowerCase() + esc(nums.join(", ")) : ""}</span>`;
   return `<span class="pill bad">Falta pedido</span>`;
 }
 function orderChips(i) {
   const nums = itemOrderNumbers(i);
-  if (i.orderType === "sem" || !nums.length)
+  const sit = itemOrderSituation(i);
+  if (sit === "Falta pedido")
     return `<span class="order-chip sem">Falta pedido</span>`;
-  return nums.map(x =>
-    `<span class="order-chip ${i.orderType === "parcial" ? "parcial" : ""}">Pedido ${esc(x)}</span>`).join("");
+  return itemOrders(i).map(o =>
+    `<span class="order-chip ${sit === "Pedido parcial" ? "parcial" : ""}">Pedido nº ${esc(o.number)}${o.qty !== "" && o.qty != null ? ` (qtd. ${fmt(o.qty)})` : ""}</span>`).join("");
 }
 const QUICK_CHIPS = [
   ["", "Todas"],
@@ -830,7 +1197,7 @@ const QUICK_CHIPS = [
   ["Pedido completo", "Pedido completo"]];
 function renderQuickChips(all) {
   $("quickChips").innerHTML = QUICK_CHIPS.map(([key, label]) => {
-    const count = key ? all.filter(n => noteOrderSituation(n) === key).length
+    const count = key ? all.filter(n => noteHasSituation(n, key)).length
       : all.length;
     const active = quickOrder === key;
     return `<button type="button" class="qchip ${key === "Falta pedido" ? "warn" : ""} ${active ? "active" : ""}"
@@ -941,43 +1308,206 @@ window.openAuthorization = (id, thenRelease) => {
       : "Autorização registrada.");
   };
 };
+/* Agrupa os pedidos já existentes por número, com os produtos de
+   cada um — é assim que a tela "Informar pedido(s)" abre, para a
+   pessoa ajustar sem apagar nada sem querer. */
+function groupOrdersByNumber(note) {
+  const groups = new Map();
+  (note.items || []).forEach((item, idx) => {
+    for (const o of itemOrders(item)) {
+      const k = o.number.toLowerCase();
+      if (!groups.has(k)) groups.set(k, {number: o.number,
+        type: item.orderType === "parcial" ? "parcial" : "completo",
+        products: {}});
+      const g = groups.get(k);
+      if (item.orderType === "parcial") g.type = "parcial";
+      g.products[idx] = o.qty;
+    }
+  });
+  return [...groups.values()];
+}
 window.openInformOrders = id => {
   const n = notes.find(x => x.id === id);
   if (!n || !canEdit()) return;
-  const sem = itemsSemPedido(n);
+  const items = n.items || [];
+  let rows = groupOrdersByNumber(n);
+  if (!rows.length) {
+    const sem = {};
+    items.forEach((item, idx) => {
+      if (itemOrderSituation(item) === "Falta pedido") sem[idx] = "";
+    });
+    rows = [{number: "", type: "completo", products: sem}];
+  }
+  const productOptionsHTML = row => items.map((item, idx) => {
+    const checked = Object.prototype.hasOwnProperty.call(row.products, idx);
+    const sit = itemOrderSituation(item);
+    return `<div class="io-product ${checked ? "checked" : ""}">
+      <label class="io-product-main">
+        <input type="checkbox" class="io-check" data-item="${idx}" ${checked ? "checked" : ""}>
+        <span class="io-product-name">${esc(item.product || "Produto " + (idx + 1))}</span>
+        <span class="io-product-meta">${fmt(item.qty)} ${esc(item.unit || "")} · ${esc(sit)}</span>
+      </label>
+      <input type="number" step="any" min="0" class="io-qty" data-item="${idx}"
+        value="${esc(checked ? (row.products[idx] ?? "") : "")}"
+        placeholder="Qtd. neste pedido" ${checked ? "" : "disabled"}
+        aria-label="Quantidade de ${esc(item.product || "produto")} neste pedido">
+    </div>`;
+  }).join("");
+  const rowsHTML = () => rows.map((row, ri) => `
+    <fieldset class="io-row" data-row="${ri}">
+      <legend>Pedido ${ri + 1}</legend>
+      <div class="io-row-head">
+        <div class="field io-number-field"><label>Nº do pedido</label>
+          <input class="io-number" value="${esc(row.number)}" placeholder="Ex.: 00123"
+            aria-label="Número do pedido ${ri + 1}"></div>
+        <div class="field io-type-field"><label>Tipo</label>
+          <select class="io-type" aria-label="Tipo do pedido ${ri + 1}">
+            <option value="completo" ${row.type === "completo" ? "selected" : ""}>Pedido completo</option>
+            <option value="parcial" ${row.type === "parcial" ? "selected" : ""}>Pedido parcial</option>
+          </select></div>
+        ${rows.length > 1 ? `<button type="button" class="smallbtn dangertext io-remove"
+          data-row="${ri}" aria-label="Remover a linha do pedido ${ri + 1}">Remover</button>` : ""}
+      </div>
+      <div class="io-products-label">Em qual(is) produto(s) entra este pedido?
+        <span class="io-shortcuts">
+          <button type="button" class="smallbtn io-shortcut" data-row="${ri}" data-act="todos">Todos</button>
+          <button type="button" class="smallbtn io-shortcut" data-row="${ri}" data-act="sem">Só sem pedido</button>
+          <button type="button" class="smallbtn io-shortcut" data-row="${ri}" data-act="limpar">Limpar</button>
+        </span></div>
+      <div class="io-products">${productOptionsHTML(row)}</div>
+    </fieldset>`).join("");
+  const readRows = () => [...document.querySelectorAll(".io-row")].map(rowEl => {
+    const products = {};
+    rowEl.querySelectorAll(".io-check:checked").forEach(chk => {
+      const idx = Number(chk.dataset.item);
+      const qtyEl = rowEl.querySelector(`.io-qty[data-item="${idx}"]`);
+      products[idx] = qtyEl ? qtyEl.value.trim() : "";
+    });
+    return {number: rowEl.querySelector(".io-number").value.trim(),
+      type: rowEl.querySelector(".io-type").value, products};
+  });
+  const renderRows = () => {
+    $("informOrderRows").innerHTML = rowsHTML();
+    document.querySelectorAll(".io-check").forEach(chk =>
+      chk.onchange = () => {
+        const wrap = chk.closest(".io-product");
+        wrap.classList.toggle("checked", chk.checked);
+        const qtyEl = wrap.querySelector(".io-qty");
+        qtyEl.disabled = !chk.checked;
+        if (!chk.checked) qtyEl.value = "";
+      });
+    document.querySelectorAll(".io-remove").forEach(btn =>
+      btn.onclick = () => { rows = readRows(); rows.splice(Number(btn.dataset.row), 1); renderRows(); });
+    document.querySelectorAll(".io-shortcut").forEach(btn =>
+      btn.onclick = () => {
+        rows = readRows();
+        const row = rows[Number(btn.dataset.row)];
+        const before = row.products;
+        row.products = {};
+        items.forEach((item, idx) => {
+          const pick = btn.dataset.act === "todos" ||
+            (btn.dataset.act === "sem" &&
+              itemOrderSituation(item) === "Falta pedido");
+          if (pick) row.products[idx] =
+            Object.prototype.hasOwnProperty.call(before, idx) ? before[idx] : "";
+        });
+        renderRows();
+      });
+  };
   openModal("Informar pedido(s) da NF " + (n.nf || ""), `
-    <p class="muted" style="margin-top:0">O pedido foi feito depois da entrada?
-    Informe o(s) número(s) — um ou vários, separados por vírgula.
-    ${sem.length ? `Produto(s) sem pedido: <b>${sem.map(i =>
-      esc(i.product || "produto")).join(", ")}</b>.` : ""}</p>
-    <div class="field"><label>Nº(s) do pedido</label>
-      <input id="informOrdersInput" placeholder="Ex.: 00123 ou 00123, 00124"></div>
-    <div class="field" style="margin-top:10px"><label>Tipo de pedido</label>
-      <select id="informOrdersType">
-        <option value="completo">Pedido completo</option>
-        <option value="parcial">Pedido parcial</option>
-      </select></div>
-    <div class="field" style="margin-top:10px"><label>Aplicar em</label>
-      <select id="informOrdersScope">
-        <option value="sem">Só nos produtos sem pedido</option>
-        <option value="todos">Todos os produtos da nota</option>
-      </select></div>
+    <p class="muted" style="margin-top:0">Cada número de pedido entra só nos
+    produtos que você marcar. Nota com vários produtos pode ter um pedido
+    para cada produto, o mesmo pedido em vários, ou os dois.</p>
+    <div id="informOrderRows"></div>
+    <button type="button" class="btn secondary small" id="informOrderAdd">
+      + Adicionar outro pedido</button>
+    <p class="muted">A quantidade neste pedido é opcional. Se informar a
+    quantidade de todos os pedidos de um produto, a situação (parcial ou
+    completo) é calculada por ela.</p>
     <div class="modal-actions">
       <button class="btn secondary" onclick="closeModal()">Cancelar</button>
       <button class="btn" id="informOrdersSave">Salvar pedido(s)</button>
-    </div>`);
+    </div>`, {wide: true});
+  renderRows();
+  $("informOrderAdd").onclick = () => {
+    rows = readRows();
+    rows.push({number: "", type: "completo", products: {}});
+    renderRows();
+    const inputs = document.querySelectorAll(".io-number");
+    if (inputs.length) inputs[inputs.length - 1].focus();
+  };
   $("informOrdersSave").onclick = async () => {
-    const nums = normalizeOrderNumbers($("informOrdersInput").value);
-    if (!nums.length) { toast("Informe ao menos um número de pedido.", true); return; }
-    const scope = $("informOrdersScope").value;
-    for (const i of (n.items || [])) {
-      if (scope === "sem" && !(i.orderType === "sem" || !itemOrderNumbers(i).length))
-        continue;
-      i.orderType = $("informOrdersType").value;
-      i.orderNumbers = [...nums];
-      syncItemOrders(i);
+    const filled = readRows().filter(r => r.number);
+    if (!filled.length) {
+      toast("Informe ao menos um número de pedido.", true); return;
     }
-    pushHistory(n, "Pedido informado", nums.join(", "));
+    const existingNumbers = new Set(items.flatMap(i =>
+      itemOrderNumbers(i).map(x => x.toLowerCase())));
+    for (const r of filled) {
+      // aceita colar vários números na mesma linha: viram pedidos
+      // separados, todos nos produtos marcados daquela linha
+      r.numbers = normalizeOrderNumbers(r.number);
+      if (!Object.keys(r.products).length) {
+        // desmarcar todos os produtos de um pedido que já existia é
+        // remoção (passa pela confirmação abaixo), não erro
+        if (r.numbers.every(x => existingNumbers.has(x.toLowerCase()))) {
+          r.removalOnly = true;
+          continue;
+        }
+        toast(`Marque em qual produto entra o pedido ${r.numbers.join(", ")}.`, true);
+        return;
+      }
+    }
+    const active = filled.filter(r => !r.removalOnly);
+    const typeByNumber = new Map();
+    for (const r of active) for (const number of r.numbers) {
+      const k = number.toLowerCase();
+      if (typeByNumber.has(k) && typeByNumber.get(k) !== r.type) {
+        toast(`O pedido ${number} está em duas linhas com tipos diferentes. ` +
+          "Deixe um tipo só para ele.", true);
+        return;
+      }
+      typeByNumber.set(k, r.type);
+    }
+    // monta os pedidos de cada produto a partir das linhas
+    const perItem = items.map(() => ({orders: [], types: []}));
+    for (const r of active)
+      for (const [idx, qty] of Object.entries(r.products))
+        for (const number of r.numbers) {
+          perItem[Number(idx)].orders.push(
+            {number, qty: qty === "" ? "" : num(qty)});
+          perItem[Number(idx)].types.push(r.type);
+        }
+    // remoção de pedido existente só com confirmação explícita
+    const removals = [];
+    items.forEach((item, idx) => {
+      const kept = new Set(perItem[idx].orders.map(o => o.number.toLowerCase()));
+      for (const old of itemOrderNumbers(item))
+        if (!kept.has(old.toLowerCase()))
+          removals.push(`${old} (${item.product || "produto"})`);
+    });
+    if (removals.length) {
+      const ok = await confirmModal({
+        title: "Remover pedido(s) já informado(s)?",
+        message: `Estes pedidos saem da nota: <b>${esc(removals.join(", "))}</b>.<br>` +
+          "Se foi sem querer, cancele e marque os produtos de novo.",
+        confirmText: "Sim, remover", danger: true});
+      if (!ok) return;
+    }
+    items.forEach((item, idx) => {
+      const {orders, types} = perItem[idx];
+      item.orders = normalizeOrders(orders);
+      item.orderType = !item.orders.length ? "sem"
+        : types.includes("parcial") ? "parcial" : "completo";
+      item.orderNumbers = item.orders.map(o => o.number);
+      syncItemOrders(item);
+    });
+    const detail = active.map(r =>
+      `Pedido ${r.numbers.join(", ")} → ` +
+      Object.keys(r.products).map(idx =>
+        items[Number(idx)].product || "produto").join(", ")).join("; ");
+    pushHistory(n, "Pedido informado", detail +
+      (removals.length ? ` · removido(s): ${removals.join(", ")}` : ""));
     closeModal();
     await saveNoteQuick(n, noteHasSemPedido(n)
       ? "Pedido(s) salvo(s). Ainda há produto sem pedido."
@@ -1030,16 +1560,21 @@ function situationPill(sit) {
 }
 function itemRowHTML(i) {
   const orders = itemOrders(i);
-  const orderText = orders.length
-    ? orders.map(o => `Pedido nº ${esc(o.number)}` +
-        (o.qty !== "" && o.qty != null ? ` (qtd. ${fmt(o.qty)})` : "")).join(" · ")
-    : "";
+  const sit = itemOrderSituation(i);
+  const qtyWith = itemQtyWithOrder(i);
+  const qtyText = sit === "Falta pedido" ? ""
+    : qtyWith != null
+      ? ` · com pedido: <b>${fmt(qtyWith)} ${esc(i.unit || "")}</b>` +
+        (qtyWith < num(i.qty)
+          ? ` · falta pedido de <b>${fmt(num(i.qty) - qtyWith)} ${esc(i.unit || "")}</b>` : "")
+      : " · qtd. com pedido não informada";
   const lots = (i.lots && i.lots.length ? i.lots : [blankLot()]);
-  return `<div class="item-row">
+  return `<div class="item-row sit-${sit === "Falta pedido" ? "falta" : sit === "Pedido parcial" ? "parcial" : "completo"}">
     <div class="item-title">${esc(i.product || "Produto sem nome")}
       ${i.productCode ? `<span class="item-code">${esc(i.productCode)}</span>` : ""}</div>
-    <div class="item-line">${situationPill(itemOrderSituation(i))}
-      <span><b>${fmt(i.qty)} ${esc(i.unit || "")}</b>${orderText ? " · " + orderText : ""}</span></div>
+    <div class="item-line">${situationPill(sit)}
+      <span><b>${fmt(i.qty)} ${esc(i.unit || "")}</b>${qtyText}</span></div>
+    <div class="note-orders">${orderChips(i)}</div>
     ${lots.map(l => (l.lot || l.expiry || l.qty)
       ? `<div class="lot-line ${expiryClass(l.expiry)}">Lote <b>${esc(l.lot || "não informado")}</b>
           ${l.expiry ? `· Validade <b>${dateBR(l.expiry)}</b>` : "· Validade não informada"}
@@ -1105,6 +1640,17 @@ function noteMoreDataHTML(n) {
   </details>`;
 }
 
+function nextActionText(n) {
+  const st = noteStage(n).key;
+  return {"aguardando-autorizacao": "Próxima ação: registrar quem autorizou",
+    "pronta-descarga": "Próxima ação: liberar a descarga",
+    "aguardando-pedido": "Próxima ação: informar o(s) pedido(s)",
+    "pronta-faturamento": "Próxima ação: faturar a entrada",
+    "faturada": "Entrada faturada",
+    "divergencia": "Com divergência — verificar",
+    "cancelado": "Nota cancelada"}[st] || "";
+}
+let highlightNoteId = "";
 function render() {
   document.querySelectorAll("#mainTabs .tab").forEach(b =>
     b.classList.toggle("active", b.dataset.area === area));
@@ -1126,6 +1672,15 @@ function render() {
   const list = filteredNotes();
   $("resultCount").textContent = `${list.length} de ${all.length} notas`;
   $("empty").classList.toggle("hidden", list.length > 0);
+  if (!list.length) {
+    $("empty").innerHTML = all.length
+      ? `Nenhuma nota com esses filtros nesta área.<br>
+         <button class="btn secondary small" style="margin-top:10px"
+           onclick="document.getElementById('clearFilters').click()">Limpar filtros</button>`
+      : `Nenhuma nota nesta área ainda.` + (canEdit()
+        ? `<br><button class="btn small" style="margin-top:10px"
+             onclick="openRegisterSheet()">+ Registrar a primeira nota</button>` : "");
+  }
   const totalPages = Math.max(1, Math.ceil(list.length / PAGE_SIZE));
   if (currentPage > totalPages) currentPage = totalPages;
   if (currentPage < 1) currentPage = 1;
@@ -1146,18 +1701,24 @@ function render() {
     const open = expanded.has(n.id);
     const sit = noteOrderSituation(n);
     const stage = noteStage(n);
+    const prog = noteOrderProgress(n);
+    const progPct = prog.total ? Math.round(prog.withOrder / prog.total * 100) : 0;
     const authLine = [
       n.authorized ? `Autorizado a receber por ${esc(n.authorized)}` : "",
       n.dischargeReleasedAt
         ? `Descarregado em ${dateBR(String(n.dischargeReleasedAt).slice(0, 10))}` : ""
     ].filter(Boolean).join(" · ");
-    return `<article class="note sit-${sit === "Falta pedido" ? "falta" : sit === "Pedido parcial" ? "parcial" : "completo"}">
+    return `<article class="note sit-${sit === "Falta pedido" ? "falta" : sit === "Pedido parcial" ? "parcial" : "completo"}${highlightNoteId === n.id ? " note-highlight" : ""}" id="note-${esc(n.id)}">
       <div class="note-head">
         <div class="note-main">
           <div class="note-title"><span>NF ${esc(n.nf || "—")}${n.serie ? "/" + esc(n.serie) : ""} · ${esc(n.supplier || "Empresa não informada")}</span>
             <span class="note-date">${dateBR(n.issued) || ""}</span></div>
-          <div class="note-situation">${situationPill(sit)}
-            <span>${esc(STAGE_LABELS[stage.key] || stage.label)} · ${n.items.length} produto${n.items.length === 1 ? "" : "s"}</span></div>
+          <div class="note-situation">${noteSituations(n).map(situationPill).join("")}
+            <span>${esc(STAGE_LABELS[stage.key] || stage.label)}</span></div>
+          <div class="note-progress" title="${prog.withOrder} de ${prog.total} produto(s) com pedido">
+            <span class="note-progress-bar"><span style="width:${progPct}%"></span></span>
+            <span>${prog.withOrder} de ${prog.total} produto${prog.total === 1 ? "" : "s"} com pedido · ${esc(nextActionText(n))}</span>
+          </div>
           ${authLine ? `<div class="note-auth">${authLine}</div>` : ""}
         </div>
         <div class="note-actions">
@@ -1171,6 +1732,8 @@ function render() {
       </div>
       ${open ? `<div class="note-items">
         ${n.items.map(itemRowHTML).join("")}
+        ${canEdit() && stage.key !== "cancelado" && stage.key !== "faturada"
+          ? `<button class="smallbtn orders-by-product-btn" onclick="openInformOrders('${n.id}')">Informar/ajustar pedido(s) por produto</button>` : ""}
         ${noteMoreDataHTML(n)}
       </div>` : ""}
     </article>`;
@@ -1250,7 +1813,7 @@ window.openMeuDanfe = id => {
 };
 window.deleteNote = async id => {
   const n = notes.find(x => x.id === id);
-  if (!n) return;
+  if (!n || !canEdit()) return;
   const ok = await confirmModal({
     title: "Excluir nota fiscal",
     message: `Excluir a <b>NF ${esc(n.nf)}</b> de <b>${esc(n.supplier)}</b> com ${n.items.length} produto(s)?<br>Esta ação não pode ser desfeita.`,
@@ -1364,6 +1927,9 @@ function itemEditorHTML(item, idx) {
         <div id="orderInputs_${idx}">${orderInputsHTML(item, idx)}</div>
         <button type="button" class="smallbtn add-order-btn" id="addOrderBtn_${idx}"
           onclick="addOrderEditor(${idx})">+ Adicionar outro pedido</button>
+        <div class="orders-hint">Estes pedidos são só deste produto. Se
+        informar a qtd. de todos, a situação é calculada por ela:
+        cobriu a quantidade = completo; abaixo = parcial.</div>
       </div>
     </div>
     <details class="more-data item-more"><summary>Mais dados do produto</summary>
@@ -1774,12 +2340,12 @@ async function saveEditor() {
     : (Array.isArray(n.history) ? n.history : []);
   if (!before) pushHistory(n, "Nota registrada",
     editingMode === "import" ? "importada de XML" : "");
-  const beforeOrders = before ? [...new Set((before.items || [])
-    .flatMap(i => itemOrderNumbers(i)))].join(", ") : "";
-  const nowOrders = [...new Set(n.items.flatMap(i =>
-    itemOrderNumbers(i)))].join(", ");
-  if (nowOrders && nowOrders !== beforeOrders)
-    pushHistory(n, "Pedido informado", nowOrders);
+  const ordersDetail = note => (note.items || [])
+    .filter(i => itemOrderNumbers(i).length)
+    .map(i => `Pedido ${orderNumbersText(i)} → ${i.product || "produto"}`)
+    .join("; ");
+  if (ordersDetail(n) && ordersDetail(n) !== (before ? ordersDetail(before) : ""))
+    pushHistory(n, "Pedido informado", ordersDetail(n));
   if (n.authorized && (!before || before.authorized !== n.authorized))
     pushHistory(n, "Autorização registrada", "autorizado por " + n.authorized);
   if (n.dischargeReleasedAt && (!before || !before.dischargeReleasedAt))
@@ -1811,9 +2377,33 @@ async function saveEditor() {
 }
 window.editNote = id => {
   const n = notes.find(x => x.id === id);
-  if (n) openNoteEditor(n, "edit");
+  if (n && canEdit()) openNoteEditor(n, "edit");
 };
-$("newBtn").onclick = () => openNoteEditor({...blankNote(), area}, "new");
+/* Botão único: registrar nota importando o XML ou na mão. */
+window.openRegisterSheet = () => {
+  if (!canEdit()) return;
+  openModal("Registrar nota", `
+    <div class="register-options">
+      <button type="button" class="register-option" id="regXml">
+        ${icon("upload")}
+        <span><b>Importar XML da NF-e</b>
+        <small>Um ou vários arquivos. Cada nota abre para conferência
+        antes de salvar, com os produtos como "Falta pedido" para você
+        marcar o que tem pedido.</small></span>
+      </button>
+      <button type="button" class="register-option" id="regManual">
+        ${icon("pencil")}
+        <span><b>Cadastrar manualmente</b>
+        <small>Preencher a nota na mão, sem arquivo XML.</small></span>
+      </button>
+    </div>`);
+  $("regXml").onclick = () => { $("xmlFiles").click(); closeModal(); };
+  $("regManual").onclick = () => {
+    modalOnClose = null; closeModal();
+    openNoteEditor({...blankNote(), area}, "new");
+  };
+};
+$("registerBtn").onclick = () => openRegisterSheet();
 
 /* Importação: lê todos os XMLs e abre a conferência um a um */
 $("xmlFiles").onchange = async e => {
@@ -1893,6 +2483,7 @@ async function removePerson(name) {
   } catch (e) { toast("Não consegui excluir: " + e.message, true); }
 }
 $("addAuthorized").onclick = async () => {
+  if (!isAdmin()) return;
   await addPerson($("newAuthorized").value);
   $("newAuthorized").value = "";
   renderAdmin();
@@ -2039,7 +2630,7 @@ window.deleteUserUI = async id => {
 /* Backup JSON */
 $("backupBtn").onclick = () => {
   const blob = new Blob([JSON.stringify(
-    {exportedAt: new Date().toISOString(), version: "2.2",
+    {exportedAt: new Date().toISOString(), version: "2.2.2",
      notes: notes.map(n => normalizeNoteOrders(JSON.parse(JSON.stringify(n)))),
      people}, null, 2)],
     {type: "application/json"});
@@ -2051,6 +2642,7 @@ $("backupBtn").onclick = () => {
   toast("Backup baixado.");
 };
 $("backupFile").onchange = async e => {
+  if (!isAdmin()) { toast("Só o administrador restaura backup.", true); return; }
   const file = e.target.files[0];
   e.target.value = "";
   if (!file) return;
@@ -2256,7 +2848,8 @@ function buildExcelWorkbook(list, logoDataUrl) {
     const orders = itemOrders(i);
     for (const o of orders) {
       const qty = (o.qty !== "" && o.qty != null) ? num(o.qty)
-        : (i.orderType === "completo" && orders.length === 1 ? num(i.qty) : null);
+        : (itemOrderSituation(i) === "Pedido completo" && orders.length === 1
+            ? num(i.qty) : null);
       pedidoRows.push({sortKey: o.number, values: [
         o.number, n.nf || null, xlDate(n.issued), n.supplier || null,
         i.product || null,
@@ -2283,7 +2876,7 @@ function buildExcelWorkbook(list, logoDataUrl) {
   const notaRows = list.map(n => [
     n.nf || null, n.serie || null, xlDate(n.issued), n.supplier || null,
     formatDoc(n.supplierDoc) || null, (n.items || []).length,
-    noteOrderSituation(n), STAGE_LABELS[noteStage(n).key] || noteStage(n).label,
+    noteSituationText(n), STAGE_LABELS[noteStage(n).key] || noteStage(n).label,
     xlDate(n.dischargeReleasedAt), n.authorized || null,
     oneLine(manualNotesOf(n)) || null, n.key || null]);
   addSheet(wb, "Notas", [
@@ -2300,7 +2893,7 @@ function buildExcelWorkbook(list, logoDataUrl) {
     {label: "Observações (manual)", width: 26, wrap: true},
     {label: "Chave de acesso", type: "text", width: 47}
   ], notaRows, {tabColor: XL.gold, situationCol: "G",
-    situations: list.map(n => noteOrderSituation(n))});
+    situations: list.map(n => noteOrderSituation(n))}); // cor = mais urgente
   const notaLast = Math.max(notaRows.length + 1, 2);
 
   /* ----- Resumo: situação (produtos E notas) + saldos por fórmula ----- */
@@ -2350,7 +2943,8 @@ function buildExcelWorkbook(list, logoDataUrl) {
   for (const sit of ["Falta pedido", "Pedido parcial", "Pedido completo"]) {
     const row = ws.addRow([sit,
       {formula: `COUNTIF(Produtos!$L$2:$L$${prodLast},A${ws.rowCount + 1})`},
-      {formula: `COUNTIF(Notas!$G$2:$G$${notaLast},A${ws.rowCount + 1})`}]);
+      // nota mista conta em cada situação que ela tem (contém o texto)
+      {formula: `COUNTIF(Notas!$G$2:$G$${notaLast},"*"&A${ws.rowCount + 1}&"*")`}]);
     row.getCell(2).numFmt = "#,##0"; row.getCell(3).numFmt = "#,##0";
     const colors = SIT_COLORS[sit];
     row.eachCell(cell => cell.fill = xlFill(colors.row));
@@ -2360,7 +2954,7 @@ function buildExcelWorkbook(list, logoDataUrl) {
   const sitLast = ws.rowCount;
   const totalRow = ws.addRow(["Total",
     {formula: `SUM(B${sitFirst}:B${sitLast})`},
-    {formula: `SUM(C${sitFirst}:C${sitLast})`}]);
+    list.length]); // notas: total real (mista conta em 2 situações)
   totalRow.font = {bold: true, color: {argb: XL.greenDark}};
   totalRow.getCell(2).numFmt = "#,##0"; totalRow.getCell(3).numFmt = "#,##0";
   ws.addRow([]);
@@ -2406,8 +3000,10 @@ function buildExcelWorkbook(list, logoDataUrl) {
     "Qtd. com pedido soma as quantidades informadas nos pedidos; pedido completo " +
       "sem quantidade informada conta a quantidade total; pedido parcial sem " +
       "quantidade fica em branco (não é inventado) e não entra no saldo sem pedido.",
-    "Situação da nota: falta pedido em qualquer produto manda; senão parcial; " +
-      "senão completo. Produtos e Notas são contagens separadas e rotuladas.",
+    "Situação da nota pode ser mista (ex.: Falta pedido + Pedido parcial): " +
+      "a nota conta em cada situação que ela tem, como nos chips do site. " +
+      "O Total de notas é o total real. A situação de cada produto é " +
+      "calculada pela quantidade quando a qtd. de todos os pedidos foi informada.",
     "Observações (manual) é só o texto escrito pela pessoa, em uma linha. " +
       "As informações do XML não entram nesta planilha."];
   for (const text of notes) {
@@ -2537,6 +3133,10 @@ $("pdfBtn").onclick = async () => {
 /* Superfície mínima para testes automatizados da lógica */
 window.__coap = {normalizeOrderNumbers, normalizeOrders, itemOrders,
   itemOrderNumbers, orderNumbersText, syncItemOrders, normalizeNoteOrders,
-  noteStage, itemOrderSituation, noteOrderSituation, itemQtyWithOrder,
+  noteStage, itemOrderSituation, noteOrderSituation, noteSituations,
+  noteHasSituation, noteSituationText, noteOrderProgress, itemQtyWithOrder,
+  groupOrdersByNumber, diffRemoteNote, applyRemoteRows,
+  getNotifications: () => notifications,
+  setNotifBaseline: v => { notifBaselineReady = !!v; },
   parseAccessKey, parseNFeXML, buildExcelWorkbook, buildPDF, openDanfeWithKey,
   normalizeNoteFields, manualNotesOf, oneLine, copyText};

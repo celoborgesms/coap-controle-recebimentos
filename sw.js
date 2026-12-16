@@ -1,6 +1,6 @@
 /* COAP — cache do aplicativo para abrir rápido no celular.
    Dados das notas NUNCA ficam aqui: vêm sempre da nuvem (Supabase). */
-const CACHE = "coap-recebimentos-v5";
+const CACHE = "coap-recebimentos-v6";
 const SHELL = ["./", "index.html", "styles.css", "app.js", "config.js",
   "manifest.webmanifest", "assets/logo-coap.png", "jspdf.umd.min.js"];
 
@@ -26,4 +26,13 @@ self.addEventListener("fetch", e => {
       })
       .catch(() => caches.match(e.request, {ignoreSearch: true}))
   );
+});
+
+self.addEventListener("notificationclick", e => {
+  e.notification.close();
+  e.waitUntil(clients.matchAll({type: "window", includeUncontrolled: true})
+    .then(list => {
+      for (const c of list) if ("focus" in c) return c.focus();
+      return clients.openWindow("./");
+    }));
 });
