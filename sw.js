@@ -1,8 +1,9 @@
 /* COAP — cache do aplicativo para abrir rápido no celular.
    Dados das notas NUNCA ficam aqui: vêm sempre da nuvem (Supabase). */
-const CACHE = "coap-recebimentos-v7";
-const SHELL = ["./", "index.html", "styles.css", "app.js", "carregamentos.js", "pedidos.js", "config.js",
-  "manifest.webmanifest", "assets/logo-coap.png", "jspdf.umd.min.js"];
+const CACHE = "coap-recebimentos-v8";
+const SHELL = ["./", "index.html", "styles.css", "app.js", "carregamentos.js", "pedidos.js", "historico.js", "config.js",
+  "manifest.webmanifest", "assets/logo-coap.png", "assets/simbolo-96.png", "assets/icone-192.png",
+  "fonts/barlow-500.woff2", "fonts/barlow-600.woff2", "fonts/barlow-700.woff2", "fonts/barlow-semi-600.woff2", "jspdf.umd.min.js"];
 
 self.addEventListener("install", e => {
   e.waitUntil(caches.open(CACHE).then(c => c.addAll(SHELL)).then(() => self.skipWaiting()));

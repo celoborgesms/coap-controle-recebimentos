@@ -1,4 +1,4 @@
-/* COAP — Pedidos salvos (v2.3.0)
+/* COAP — Pedidos salvos (v2.4.0)
    - Guarda em TEXTO cada pedido que virou foto (a imagem nunca é salva)
    - Importa o bloco de notas (.txt) antigo: separa data, cooperado e
      produtos, mostra tudo para conferência e só então salva
@@ -10,7 +10,7 @@ const Orders = (() => {
   const T = "loading_orders", LS_ORDERS = "coap_pedidos_salvos_v1", LS_BACKUP = "coap_ultimo_backup_v1",
     LS_SNOOZE = "coap_lembrar_backup_v1", PAGE = 20, WEEK = 7 * 864e5;
   const NO_NAME = "SEM NOME";
-  let ready = false, page = 1, total = 0, list = [], bound = false, seq = 0;
+  let ready = false, v24 = false, page = 1, total = 0, list = [], bound = false, seq = 0;
   let review = null; // {fileName, text, blocks, page, onlyIssues}
   const fold = v => Loading.fold(v);
   // aqui "1.500" é mil e quinhentos (escrito por gente), não um e meio
@@ -169,7 +169,11 @@ const Orders = (() => {
       }
       if (cur.closed && r.type !== "note") flush();
       cur.raw.push(r.raw); prevBlank = false;
-      if (r.type === "note") { cur.note.push(clean(r.raw)); return; }
+      if (r.type === "note") {
+        const nf = r.raw.match(/^\s*(?:NF-?E?|NOTAS?(?:\s+FISCA(?:L|IS))?)\s*[:º°.\-]*\s*(\d[\d\s,.\/]*)$/i);
+        if (nf) cur.invoice = clean(nf[1]); else cur.note.push(clean(r.raw));
+        return;
+      }
       if (r.type === "lot") {
         const [, head, qty, unit, lot] = r.lot;
         if (r.own || !cur.items.length) cur.items.push(qty ? item(head.replace(RE.bullet, "") || "PRODUTO") : parseItem(head || "PRODUTO"));
@@ -197,7 +201,7 @@ const Orders = (() => {
     return {mode, blocks: blocks.map(b => {
       const note = [...b.note]; if (b.orders.includes("/")) note.unshift("Pedidos " + b.orders);
       const raw = b.raw.join("\n").trim();
-      return {name: b.name.toUpperCase(), date: b.iso || "", time: b.time, items: b.items, note: note.join(" · "),
+      return {name: b.name.toUpperCase(), date: b.iso || "", time: b.time, items: b.items, note: note.join(" · "), invoice: b.invoice || "",
         raw, include: true, guessed: !!b.guessed, key: fold(raw) + "|" + (b.iso || "")};
     })};
   }
@@ -233,7 +237,7 @@ const Orders = (() => {
   }
 
   /* ================= gravar e buscar ================= */
-  const searchText = r => fold([r.cooperado, r.note, ...(r.items || []).flatMap(i => [i.product, i.order, i.lot])].join(" "));
+  const searchText = r => fold([r.cooperado, r.note, r.invoice, ...(r.items || []).flatMap(i => [i.product, i.order, i.lot])].join(" "));
   const readLocal = () => { try { return JSON.parse(localStorage.getItem(LS_ORDERS)) || []; } catch { return []; } };
   function writeLocal(rows) {
     try { localStorage.setItem(LS_ORDERS, JSON.stringify(rows)); }
@@ -242,9 +246,11 @@ const Orders = (() => {
   const NOT_READY = "falta rodar o código da atualização no Supabase.";
   function needReady() { if (CLOUD && !ready) throw new Error(NOT_READY); }
   async function checkReady() {
-    if (!CLOUD) return ready = true;
-    const {error} = await sb.from(T).select("id").limit(1);
-    ready = !error;
+    if (!CLOUD) return ready = v24 = true;
+    const {error} = await sb.from(T).select("id,invoice").limit(1);
+    v24 = !error;
+    // 42703: a tabela existe, só falta a coluna da nota fiscal
+    ready = !error || error.code === "42703";
     return ready;
   }
   async function upsertRows(rows, ignoreDuplicates) {
@@ -280,25 +286,26 @@ const Orders = (() => {
     }
     if (!photo.id) { photo.id = uid(); photo.isNew = true; }
     const row = {id: photo.id, cooperado: clean(photo.name), load_date: photo.date || null, load_time: photo.time || "",
-      note: photo.note || "", items: photo.rows.filter(r => clean(r.product)).map(r => ({product: clean(r.product),
+      note: photo.note || "", ...(v24 ? {invoice: photo.invoice || ""} : {}), items: photo.rows.filter(r => clean(r.product)).map(r => ({product: clean(r.product),
         qty: clean(r.qty), unit: r.unit || "", order: clean(r.order), lot: r.lot || ""}))};
     if (photo.isNew) { row.source = "foto"; if (CLOUD) row.created_by = me.id; }
     await upsertRows([row]);
     delete photo.isNew; photo.saved = key;
   }
-  const filters = () => ({words: fold($("orQ").value).split(" ").filter(Boolean), from: $("orFrom").value, to: $("orTo").value});
-  const hasFilter = f => f.words.length || f.from || f.to;
+  const filters = () => ({words: fold($("orQ").value).split(" ").filter(Boolean), from: $("orFrom").value, to: $("orTo").value, nf: v24 ? $("orNf").value : ""});
+  const hasFilter = f => f.words.length || f.from || f.to || f.nf;
   const byDate = (a, b) => (b.load_date || "").localeCompare(a.load_date || "") ||
     (b.load_time || "").localeCompare(a.load_time || "") || String(a.id).localeCompare(String(b.id));
   function cloudQuery(f, count) {
-    let q = sb.from(T).select("id,cooperado,load_date,load_time,items,note,raw,source,fingerprint,created_at,updated_at", count ? {count: "exact"} : undefined);
+    let q = sb.from(T).select("id,cooperado,load_date,load_time,items,note,raw,source,fingerprint,created_at,updated_at" + (v24 ? ",invoice" : ""), count ? {count: "exact"} : undefined);
     for (const w of f.words) q = q.ilike("search_text", "%" + w.replace(/[\\%_]/g, "\\$&") + "%");
     if (f.from) q = q.gte("load_date", f.from);
     if (f.to) q = q.lte("load_date", f.to);
+    if (f.nf) q = f.nf === "sem" ? q.eq("invoice", "") : q.neq("invoice", "");
     return q.order("load_date", {ascending: false, nullsFirst: false}).order("load_time", {ascending: false}).order("id");
   }
   const localRows = f => readLocal().filter(r => f.words.every(w => (r.search_text || "").includes(w)) &&
-    (!f.from || (r.load_date && r.load_date >= f.from)) && (!f.to || (r.load_date && r.load_date <= f.to))).sort(byDate);
+    (!f.from || (r.load_date && r.load_date >= f.from)) && (!f.to || (r.load_date && r.load_date <= f.to)) && (!f.nf || (f.nf === "com") === !!r.invoice)).sort(byDate);
   async function allRows(f = {words: []}) {
     needReady();
     return CLOUD ? fetchAllRows(() => cloudQuery(f)) : localRows(f);
@@ -329,14 +336,15 @@ const Orders = (() => {
   const whenText = r => (r.load_date ? dateBR(r.load_date) : "Sem data") + (r.load_time ? " às " + r.load_time : "");
   const plural = (n, one, many) => `${n.toLocaleString("pt-BR")} ${n === 1 ? one : many}`;
   function renderList(filtered) {
-    $("orCount").textContent = plural(total, "pedido", "pedidos") + (filtered ? " com esses filtros" : " salvos");
+    $("orCount").textContent = plural(total, "pedido", "pedidos") + (filtered ? " com esses filtros" : total === 1 ? " salvo" : " salvos");
     $("orList").innerHTML = list.map((r, i) => `<details class="or-card"><summary>
         <span class="or-name">${esc(r.cooperado)}</span><span class="or-when">${esc(whenText(r))}</span>
-        <span class="muted">${plural(r.items.length, "produto", "produtos")}</span></summary>
+        <span class="muted">${plural(r.items.length, "produto", "produtos")}</span>
+        ${v24 ? r.invoice ? `<span class="pill">NF ${esc(r.invoice)}</span>` : `<span class="pill gray">Sem NF</span>` : ""}</summary>
         ${itemsTable(r.items)}
         ${r.note ? `<p class="muted">${esc(r.note)}</p>` : ""}
         ${r.raw ? `<details class="or-raw"><summary>Texto original do bloco de notas</summary><div class="xml-text">${esc(r.raw)}</div></details>` : ""}
-        <div class="row or-actions"><button class="smallbtn" data-photo="${i}">Abrir na foto</button>
+        <div class="row or-actions">${v24 ? `<button class="smallbtn primary-qa" data-edit="${i}">${r.invoice ? "Editar" : "Informar nota fiscal"}</button>` : ""}<button class="smallbtn" data-photo="${i}">Abrir na foto</button>
           <button class="smallbtn" data-copy="${i}">Copiar texto</button>
           <button class="smallbtn dangertext" data-del="${i}">Excluir</button></div></details>`).join("") ||
       `<div class="empty">${filtered ? "Nenhum pedido com esses filtros." : "Nenhum pedido salvo ainda. Ao baixar, copiar ou compartilhar uma foto, o pedido fica salvo aqui."}</div>`;
@@ -348,7 +356,7 @@ const Orders = (() => {
   /* o mesmo formato volta pelo Importar bloco de notas */
   const orderToText = r => [r.cooperado, "CARREGAMENTO" + (r.load_date ? " " + dateBR(r.load_date) : "") + (r.load_time ? " AS " + r.load_time : ""),
     ...(r.items || []).map(i => [i.product, i.qty && i.qty + (i.unit || ""), i.order && "Pedido " + i.order, i.lot && "Lote " + i.lot].filter(Boolean).join(" | ")),
-    ...(r.note ? [/^OBS/i.test(r.note) ? r.note : "OBS: " + r.note] : [])].join("\r\n");
+    ...(r.invoice ? ["NF: " + r.invoice] : []), ...(r.note ? [/^OBS/i.test(r.note) ? r.note : "OBS: " + r.note] : [])].join("\r\n");
   function saveFile(blob, name) {
     const a = document.createElement("a");
     a.href = URL.createObjectURL(blob); a.download = name; a.click();
@@ -359,14 +367,14 @@ const Orders = (() => {
     const wb = new ExcelJS.Workbook(), origin = r => r.source === "importado" ? "Bloco de notas" : "Foto do pedido";
     addSheet(wb, "Produtos", [{label: "Data", type: "date", width: 13}, {label: "Horário", width: 10}, {label: "Cooperado", width: 36},
       {label: "Produto", width: 54}, {label: "Quantidade", type: "qty", align: "right", width: 14}, {label: "Unidade", width: 11},
-      {label: "Pedido", type: "text", width: 16}, {label: "Lote", type: "text", width: 30}, {label: "Observação", width: 34}, {label: "Origem", width: 17}],
+      {label: "Pedido", type: "text", width: 16}, {label: "Lote", type: "text", width: 30}, {label: "Nota fiscal", type: "text", width: 16}, {label: "Observação", width: 34}, {label: "Origem", width: 17}],
       rows.flatMap(r => (r.items.length ? r.items : [{}]).map(i => { const n = ptNumber(i.qty);
         return [xlDate(r.load_date), r.load_time || null, r.cooperado, i.product || null, n === null ? i.qty || null : n,
-          i.unit || null, i.order || null, i.lot || null, r.note || null, origin(r)]; })));
+          i.unit || null, i.order || null, i.lot || null, r.invoice || null, r.note || null, origin(r)]; })));
     addSheet(wb, "Pedidos", [{label: "Data", type: "date", width: 13}, {label: "Horário", width: 10}, {label: "Cooperado", width: 40},
-      {label: "Nº de produtos", type: "int", align: "right", width: 15}, {label: "Pedidos", type: "text", width: 34}, {label: "Observação", width: 40}, {label: "Origem", width: 17}],
+      {label: "Nº de produtos", type: "int", align: "right", width: 15}, {label: "Pedidos", type: "text", width: 34}, {label: "Nota fiscal", type: "text", width: 16}, {label: "Observação", width: 40}, {label: "Origem", width: 17}],
       rows.map(r => [xlDate(r.load_date), r.load_time || null, r.cooperado, r.items.length,
-        [...new Set(r.items.map(i => i.order).filter(Boolean))].join(", ") || null, r.note || null, origin(r)]));
+        [...new Set(r.items.map(i => i.order).filter(Boolean))].join(", ") || null, r.invoice || null, r.note || null, origin(r)]));
     return wb;
   }
   async function exportRows(btn, kind) {
@@ -384,7 +392,7 @@ const Orders = (() => {
   }
   async function removeOrder(r) {
     if (!await confirmModal({title: "Excluir pedido salvo", confirmText: "Sim, excluir", danger: true,
-      message: `Excluir o pedido de <b>${esc(r.cooperado)}</b> (${esc(whenText(r))})? Não dá para desfazer.`})) return;
+      message: `Excluir o pedido de <b>${esc(r.cooperado)}</b> (${esc(whenText(r))})? ${CLOUD && v24 ? "Um administrador pode recuperar por 30 dias." : "Não dá para desfazer."}`})) return;
     try {
       if (CLOUD) {
         const {error} = await sb.from(T).delete().eq("id", r.id);
@@ -392,6 +400,36 @@ const Orders = (() => {
       } else writeLocal(readLocal().filter(x => x.id !== r.id));
       toast("Pedido excluído."); refresh();
     } catch (e) { toast("Não consegui excluir: " + e.message, true); }
+  }
+
+  function editOrder(r) {
+    openModal("Editar pedido salvo", `<form id="oeForm" class="oe-form">
+      <div class="field oe-wide"><label for="oeNf">Número da nota fiscal</label><input id="oeNf" value="${esc(r.invoice || "")}" autocomplete="off" placeholder="Se tiver mais de uma, separe por vírgula"></div>
+      <div class="field oe-wide"><label for="oeName">Cooperado</label><input id="oeName" value="${esc(r.cooperado)}" autocomplete="off"></div>
+      <div class="field"><label for="oeDate">Data</label><input id="oeDate" type="date" value="${esc(r.load_date || "")}"></div>
+      <div class="field"><label for="oeTime">Horário</label><input id="oeTime" type="time" value="${esc(r.load_time || "")}"></div>
+      <p class="muted oe-wide">Para mudar os produtos, use Abrir na foto.</p>
+      <div class="modal-actions oe-wide"><button type="button" class="btn secondary" onclick="closeModal()">Cancelar</button><button class="btn" id="oeSave">Salvar</button></div></form>`);
+    $("oeForm").onsubmit = async e => {
+      e.preventDefault();
+      const name = clean($("oeName").value).toUpperCase();
+      if (!name) { toast("Escreva o nome do cooperado.", true); return; }
+      $("oeSave").disabled = true;
+      try {
+        await upsertRows([{id: r.id, cooperado: name, load_date: $("oeDate").value || null, load_time: $("oeTime").value,
+          invoice: clean($("oeNf").value), items: r.items, note: r.note || ""}]);
+        closeModal(); toast("Pedido atualizado."); refresh();
+      } catch (err) { $("oeSave").disabled = false; toast("Não consegui salvar: " + err.message, true); }
+    };
+  }
+  /* nome corrigido em Nomes salvos: troca nos pedidos com o nome antigo */
+  async function renameCooperado(from, to) {
+    if (CLOUD && !ready) return 0;
+    const all = CLOUD ? await fetchAllRows(() => sb.from(T).select("id,cooperado,items,note" + (v24 ? ",invoice" : ""))
+      .ilike("cooperado", from.replace(/[\\%_]/g, "\\$&")).order("id")) : readLocal().filter(r => fold(r.cooperado) === fold(from));
+    const rows = all.map(r => ({id: r.id, cooperado: to, items: r.items, note: r.note || "", ...(v24 ? {invoice: r.invoice || ""} : {})}));
+    for (let i = 0; i < rows.length; i += 200) await upsertRows(rows.slice(i, i + 200));
+    return rows.length;
   }
 
   /* ================= tela: conferência da importação ================= */
@@ -462,7 +500,7 @@ const Orders = (() => {
       for (const b of on) {
         const fingerprint = await sha256(b.key);
         rows.set(fingerprint, {id: uid(), cooperado: clean(b.name) || NO_NAME, load_date: b.date || null, load_time: b.time || "",
-          items: b.items, note: b.note, raw: b.raw, source: "importado", fingerprint, ...(CLOUD ? {created_by: me.id} : {})});
+          items: b.items, note: b.note, ...(v24 ? {invoice: b.invoice} : {}), raw: b.raw, source: "importado", fingerprint, ...(CLOUD ? {created_by: me.id} : {})});
       }
       const all = [...rows.values()];
       for (let i = 0; i < all.length; i += 200) {
@@ -513,7 +551,8 @@ const Orders = (() => {
   async function restore(rows) {
     if (!Array.isArray(rows) || !rows.length) return 0;
     let n = 0;
-    const ok = rows.filter(r => r && r.id && r.cooperado && Array.isArray(r.items));
+    const ok = rows.filter(r => r && r.id && r.cooperado && Array.isArray(r.items))
+      .map(({invoice, ...r}) => v24 ? {...r, invoice: invoice || ""} : r);
     for (let i = 0; i < ok.length; i += 200) {
       const part = ok.slice(i, i + 200);
       try { n += await upsertRows(part); }
@@ -530,10 +569,12 @@ const Orders = (() => {
   /* ================= ligação com a página ================= */
   function bind() {
     if (bound) return; bound = true;
+    $("orMore").open = innerWidth > 1000; // no celular a lista vem primeiro
     let timer;
     const search = () => { clearTimeout(timer); timer = setTimeout(() => { page = 1; refresh(); }, 300); };
-    ["orQ", "orFrom", "orTo"].forEach(id => $(id).oninput = search);
-    $("orClear").onclick = () => { ["orQ", "orFrom", "orTo"].forEach(id => $(id).value = ""); page = 1; refresh(); };
+    ["orQ", "orFrom", "orTo", "orNf"].forEach(id => $(id).oninput = search);
+    $("orNfField").classList.toggle("hidden", !v24);
+    $("orClear").onclick = () => { ["orQ", "orFrom", "orTo", "orNf"].forEach(id => $(id).value = ""); page = 1; refresh(); };
     $("orPrev").onclick = () => { page--; refresh(); };
     $("orNext").onclick = () => { page++; refresh(); };
     $("orExcel").onclick = e => exportRows(e.currentTarget, "xlsx");
@@ -542,7 +583,8 @@ const Orders = (() => {
     $("orFile").onchange = e => { const f = e.target.files[0]; e.target.value = ""; openFile(f); };
     $("orList").onclick = async e => {
       const b = e.target.closest("button"); if (!b) return;
-      const d = b.dataset, r = list[d.photo ?? d.copy ?? d.del];
+      const d = b.dataset, r = list[d.edit ?? d.photo ?? d.copy ?? d.del];
+      if (d.edit !== undefined) editOrder(r);
       if (d.photo !== undefined) Loading.openSaved(r);
       if (d.copy !== undefined) toast(await copyText(orderToText(r)) ? "Texto do pedido copiado." : "Não consegui copiar.", false);
       if (d.del !== undefined) removeOrder(r);
@@ -573,7 +615,7 @@ const Orders = (() => {
     remind();
   }
   function open() { bind(); refresh(); }
-  return {start, open, savePhoto, markBackup, backupData, restore, checkReady, isReady: () => ready,
+  return {start, open, hasV24: () => v24, renameCooperado, savePhoto, markBackup, backupData, restore, checkReady, isReady: () => ready,
     parseNotepad, parseItem, orderToText, decodeText};
 })();
 window.Orders = Orders;

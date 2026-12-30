@@ -1,4 +1,7 @@
-/* COAP — Controle de Recebimentos v2.3.0
+/* COAP — Controle de Recebimentos v2.4.0
+   - Visual novo (menu lateral no PC, barra embaixo no celular), avisos
+     do celular corrigidos, histórico de exclusões (historico.js)
+   - v2.3.0:
    - Aba Carregamentos (carregamentos.js): lotes da planilha para o
      WhatsApp e foto do pedido, com permissão própria por usuário
    - v2.2.2 (notificações, pedido por produto)
@@ -576,7 +579,7 @@ async function enterApp(user) {
     notice.innerHTML = "<b>Modo local:</b> login e dados estão só neste navegador/computador. " +
       "Para acessar de qualquer PC com os mesmos dados, ative a nuvem gratuita seguindo o arquivo <b>README.md</b> (Supabase) e preenchendo o <b>config.js</b>.";
   }
-  notice.classList.remove("hidden");
+  notice.classList.toggle("hidden", CLOUD); // na nuvem não precisa ocupar a tela
   try { await loadData(); }
   catch (e) { toast("Erro ao carregar os dados: " + e.message, true); }
   render();
@@ -608,6 +611,14 @@ $("logoutBtn").onclick = async () => {
   if (CLOUD) await sb.auth.signOut();
   sessionStorage.removeItem(LS.session);
   location.reload();
+};
+$("accountBtn").onclick = () => {
+  openModal("Minha conta", `<p class="account-name"><b>${esc(me.name)}</b><span>${esc(me.email)}</span>
+      <span>${esc(roleLabel(me.role))}${canLoading() && !isAdmin() ? " + Carregamentos" : ""}</span></p>
+    <div class="account-actions"><button class="btn secondary" id="accPwd">Alterar minha senha</button>
+    <button class="btn secondary" id="accOut">Sair</button></div>`, {noFocus: true});
+  $("accPwd").onclick = () => $("changePasswordBtn").click();
+  $("accOut").onclick = () => $("logoutBtn").click();
 };
 $("changePasswordBtn").onclick = () => {
   openModal("Alterar minha senha", `
@@ -808,23 +819,24 @@ function announceNotifications(created) {
   const t = $("toast");
   t.style.cursor = "pointer";
   t.onclick = () => { t.classList.add("hidden"); openNotifications(); };
-  // aviso do sistema só com permissão e app em segundo plano
-  if (document.hidden && "Notification" in window &&
-      Notification.permission === "granted") {
-    const title = "COAP — " + first.title;
-    const opts = {body: created.length === 1 ? first.body : msg,
-      icon: "assets/logo-coap.png", tag: "coap-notificacao"};
-    if (navigator.serviceWorker && navigator.serviceWorker.ready) {
-      navigator.serviceWorker.ready
-        .then(reg => reg.showNotification(title, opts))
-        .catch(() => { try { new Notification(title, opts); } catch {} });
-    } else {
-      try { new Notification(title, opts); } catch {}
-    }
-  }
+  if (document.hidden) showDeviceNotification("COAP: " + first.title,
+    created.length === 1 ? first.body : msg).catch(() => {});
+}
+/* No celular, o aviso só sai pelo service worker (new Notification dá
+   erro no Android). Falha com o motivo, para o teste poder explicar. */
+async function showDeviceNotification(title, body) {
+  if (!("Notification" in window)) throw new Error("este navegador não mostra avisos. No iPhone, adicione o site à Tela de Início e abra por lá.");
+  if (Notification.permission !== "granted") throw new Error("os avisos não estão permitidos neste aparelho.");
+  const opts = {body, icon: "assets/icone-192.png", badge: "assets/aviso-96.png",
+    tag: "coap-notificacao", renotify: true, vibrate: [150, 80, 150]};
+  if (!("serviceWorker" in navigator)) { new Notification(title, opts); return; }
+  await navigator.serviceWorker.register("sw.js");
+  const reg = await Promise.race([navigator.serviceWorker.ready,
+    new Promise((_, no) => setTimeout(() => no(new Error("o site ainda não terminou de instalar. Atualize a página e tente de novo.")), 8000))]);
+  await reg.showNotification(title, opts);
 }
 async function pollNotifications() {
-  if (!CLOUD || !me || document.hidden || notifChecking) return;
+  if (!CLOUD || !me || notifChecking) return; // minimizado também verifica
   notifChecking = true;
   try {
     const rows = await fetchAllRows(() => sb.from("notes")
@@ -882,25 +894,18 @@ window.goToNotification = notifId => {
 function openNotifications() {
   if (!CLOUD) return;
   const perm = "Notification" in window ? Notification.permission : "denied";
-  const permText = perm === "granted"
-    ? "Avisos deste aparelho ativados: com o app aberto ou em segundo " +
-      "plano recente, você recebe o aviso do sistema. Com o app fechado " +
-      "de vez, só um servidor de push avisaria — isso o sistema não faz."
-    : perm === "denied"
-      ? "Os avisos deste aparelho estão bloqueados no navegador. O sino " +
-        "e o aviso dentro do app continuam funcionando."
-      : "Ative para receber o aviso do sistema neste aparelho quando " +
-        "outra pessoa acrescentar nota ou pedido (com o app aberto ou " +
-        "em segundo plano recente; fechado de vez, exigiria servidor).";
+  const permText = !("Notification" in window)
+    ? "Este navegador não mostra avisos. No iPhone, adicione o site à Tela de Início e abra por lá."
+    : perm === "granted" ? "Avisos ligados neste aparelho. Eles chegam com o app aberto ou minimizado há pouco tempo. Com o app fechado, o celular não deixa o site verificar."
+    : perm === "denied" ? "Os avisos estão bloqueados neste aparelho. Para liberar, toque no ícone ao lado do endereço do site, abra Permissões, ligue Notificações e atualize a página."
+    : "Ligue para este aparelho avisar quando outra pessoa acrescentar nota ou pedido.";
   openModal("Notificações", `
-    <p class="muted" style="margin-top:0">Avisos quando outra pessoa
-    acrescenta nota, pedido, autorização, descarga, faturamento ou
-    conferência. Verificação a cada 30 segundos com o app aberto.</p>
     <div class="notif-perm">
       <span>${permText}</span>
-      ${perm === "default"
-        ? `<button class="btn secondary small" id="notifEnable">Ativar avisos neste aparelho</button>` : ""}
+      ${perm === "default" ? `<button class="btn small" id="notifEnable">Ligar avisos</button>` : ""}
+      ${perm === "granted" ? `<button class="btn small" id="notifTest">Testar aviso</button>` : ""}
     </div>
+    <p class="muted hidden" id="notifResult" role="status"></p>
     <div class="notif-actions">
       <button class="smallbtn" id="notifCheckNow">Verificar agora</button>
       ${notifications.some(x => !x.read)
@@ -922,6 +927,16 @@ function openNotifications() {
   if (enable) enable.onclick = async () => {
     try { await Notification.requestPermission(); } catch {}
     openNotifications();
+    if ($("notifTest")) $("notifTest").click(); // já mostra um aviso para confirmar
+  };
+  const test = $("notifTest");
+  if (test) test.onclick = async () => {
+    const out = $("notifResult");
+    out.classList.remove("hidden"); out.textContent = "Enviando...";
+    try {
+      await showDeviceNotification("COAP: teste de aviso", "Se você está vendo isto, os avisos funcionam neste aparelho.");
+      out.textContent = "Aviso enviado. Se não apareceu, veja nas configurações do celular se as notificações do Chrome (ou do app COAP) estão ligadas e se o Não perturbe está desligado.";
+    } catch (e) { out.textContent = "Não funcionou: " + e.message; }
   };
   $("notifCheckNow").onclick = async () => {
     await pollNotifications();
@@ -1745,10 +1760,12 @@ function render() {
         <div class="note-actions">
           <button class="smallbtn" onclick="toggleNote('${n.id}')">${icon("chevron")} ${open ? "Ocultar produtos" : `Ver produtos (${n.items.length})`}</button>
           ${primaryQuickActionHTML(n)}
+          <div class="note-minor">
           ${n.key ? `<button class="smallbtn" onclick="copyKey('${n.id}')">${icon("copy")} Copiar chave</button>
           <button class="smallbtn" onclick="openMeuDanfe('${n.id}')">${icon("doc")} Meu DANFE</button>` : ""}
           ${canEdit() ? `<button class="smallbtn" onclick="editNote('${n.id}')">${icon("pencil")} Editar</button>
           <button class="smallbtn dangertext" onclick="deleteNote('${n.id}')">${icon("trash")} Excluir</button>` : ""}
+          </div>
         </div>
       </div>
       ${open ? `<div class="note-items">
@@ -1837,7 +1854,7 @@ window.deleteNote = async id => {
   if (!n || !canEdit()) return;
   const ok = await confirmModal({
     title: "Excluir nota fiscal",
-    message: `Excluir a <b>NF ${esc(n.nf)}</b> de <b>${esc(n.supplier)}</b> com ${n.items.length} produto(s)?<br>Esta ação não pode ser desfeita.`,
+    message: `Excluir a <b>NF ${esc(n.nf)}</b> de <b>${esc(n.supplier)}</b> com ${n.items.length} produto(s)?<br>${Orders.hasV24() ? "Um administrador pode recuperar por 30 dias." : "Esta ação não pode ser desfeita."}`,
     confirmText: "Sim, excluir", danger: true});
   if (!ok) return;
   try {
@@ -1848,7 +1865,7 @@ window.deleteNote = async id => {
   } catch (e) { toast("Não consegui excluir: " + e.message, true); await loadData(); render(); }
 };
 document.querySelectorAll("#mainTabs .tab").forEach(b => b.onclick = () => {
-  area = b.dataset.area; currentPage = 1; render();
+  area = b.dataset.area; currentPage = 1; render(); window.scrollTo(0, 0);
 });
 ["q","supplierFilter","memberFilter","productFilter","authorizedFilter","statusFilter",
  "orderFilter","orderNumberFilter","stageFilter","from","to","sortBy","sortDir"]
@@ -2528,8 +2545,9 @@ async function renderAdmin() {
     if (!error) cloudProfiles = data || [];
   }
   const users = CLOUD ? cloudProfiles : localUsers;
+  if (window.DeletedLog) DeletedLog.refresh();
   $("userRows").innerHTML = users.map(u => `<tr>
-    <td>${esc(u.name)}${u.email === me.email ? " (você)" : ""}</td>
+    <td class="u-name">${esc(u.name)}${u.email === me.email ? " (você)" : ""}</td>
     <td>${esc(u.email)}</td><td>${roleLabel(u.role)}${u.role === "admin" || u.can_loading ? " + Carregamentos" : ""}</td>
     <td>${u.active ? '<span class="pill">Ativo</span>' : '<span class="pill bad">Desativado</span>'}</td>
     <td>
@@ -2546,7 +2564,7 @@ function syncLoadingCheck() {
   const admin = $("userFormRole").value === "admin", ready = loadingFlagReady();
   $("userFormLoading").disabled = admin || !ready;
   $("userLoadingHint").textContent = admin ? "Administrador já tem esta permissão."
-    : !ready ? "Para liberar, rode antes o arquivo supabase-v2.3.sql no Supabase."
+    : !ready ? "Para liberar, rode antes o arquivo supabase-atualizacao.sql no Supabase."
     : "Soma com a permissão escolhida acima.";
 }
 $("userFormRole").addEventListener("change", syncLoadingCheck);
@@ -2558,6 +2576,8 @@ function resetUserForm() {
   $("userFormPassword").required = true;
   $("userFormSubmit").textContent = "Cadastrar usuário";
   $("userFormCancel").classList.add("hidden");
+  $("userFormTitle").textContent = "Cadastrar novo usuário";
+  $("userFormBox").open = false;
   syncLoadingCheck();
 }
 $("userFormCancel").onclick = resetUserForm;
@@ -2579,7 +2599,10 @@ window.editUserUI = id => {
     : "Nova senha (deixe vazio para manter)";
   $("userFormSubmit").textContent = "Salvar alterações";
   $("userFormCancel").classList.remove("hidden");
-  $("userFormName").focus();
+  $("userFormTitle").textContent = "Editar " + u.name;
+  $("userFormBox").open = true;
+  $("userFormBox").scrollIntoView({block: "center"});
+  $("userFormName").focus({preventScroll: true});
 };
 $("userForm").onsubmit = async e => {
   e.preventDefault();
@@ -2669,7 +2692,7 @@ $("backupBtn").onclick = async () => {
   try { extra = {...await Orders.backupData(), ...await Loading.backupData()}; }
   catch (e) { toast("Backup não gerado, para não sair incompleto: " + e.message, true, 8000); return; }
   const blob = new Blob([JSON.stringify(
-    {exportedAt: new Date().toISOString(), version: "2.3.0",
+    {exportedAt: new Date().toISOString(), version: "2.4.0",
      notes: notes.map(n => normalizeNoteOrders(JSON.parse(JSON.stringify(n)))),
      people, ...extra}, null, 2)],
     {type: "application/json"});

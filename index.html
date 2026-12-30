@@ -3,9 +3,10 @@
 <head>
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover">
-<meta name="theme-color" content="#285840">
-<title>COAP | Controle de Recebimentos v2.3.0</title>
-<link rel="icon" href="assets/logo-coap.png">
+<meta name="theme-color" content="#17452f">
+<title>COAP | Controle de Recebimentos v2.4.0</title>
+<link rel="icon" href="assets/icone-192.png">
+<link rel="apple-touch-icon" href="assets/icone-192.png">
 <link rel="manifest" href="manifest.webmanifest">
 <link rel="stylesheet" href="styles.css">
 </head>
@@ -30,35 +31,32 @@
 <!-- APP -->
 <div id="app" class="hidden">
 <header class="top">
-  <div class="top-inner">
-    <div class="brand">
-      <img src="assets/logo-coap.png" alt="COAP - Cooperativa Agropecuária Primavera">
-      <div class="brand-text">
-        <h1>Controle de Recebimentos</h1>
-        <p>Notas fiscais · defensivos · lotes · validade · pedidos</p>
-      </div>
-    </div>
-    <div class="userbox">
-      <div class="user-info"><strong id="userName"></strong><span id="userRole"></span></div>
-      <button class="btn light bell-btn hidden" id="bellBtn" title="Notificações" aria-label="Notificações">
+  <div class="brand">
+    <img class="brand-logo" src="assets/logo-coap.png" alt="COAP - Cooperativa Agropecuária Primavera">
+    <img class="brand-mark" src="assets/simbolo-96.png" alt="COAP">
+    <h1>Controle de Recebimentos</h1>
+  </div>
+  <nav class="tabs" id="mainTabs" aria-label="Áreas do sistema">
+    <button class="tab active" data-area="cooperativa"><svg class="ic" viewBox="0 0 24 24" aria-hidden="true"><path d="M4 21V5a2 2 0 0 1 2-2h8a2 2 0 0 1 2 2v16M2 21h20M8 7h2m-2 4h2m-2 4h2m4-8h0m0 4h0m0 4h0"/></svg><span class="tab-full">Cooperativa</span><span class="tab-short">Cooperativa</span></button>
+    <button class="tab" data-area="particular"><svg class="ic" viewBox="0 0 24 24" aria-hidden="true"><circle cx="12" cy="8" r="4"/><path d="M4 21c1.5-4 4.5-6 8-6s6.5 2 8 6"/></svg><span class="tab-full">Compras Particulares</span><span class="tab-short">Particulares</span></button>
+    <button class="tab hidden" data-area="loading" id="loadingTab"><svg class="ic" viewBox="0 0 24 24" aria-hidden="true"><path d="M2 6h12v11H2ZM14 10h4l4 4v3h-8Z"/><circle cx="7" cy="18.5" r="2"/><circle cx="17.5" cy="18.5" r="2"/></svg><span class="tab-full">Carregamentos</span><span class="tab-short">Cargas</span></button>
+    <button class="tab" data-area="admin" id="adminTab"><svg class="ic" viewBox="0 0 24 24" aria-hidden="true"><circle cx="12" cy="12" r="3.2"/><path d="M12 2.8v3M12 18.2v3M2.8 12h3M18.2 12h3M5.5 5.5l2.1 2.1M16.4 16.4l2.1 2.1M18.5 5.5l-2.1 2.1M7.6 16.4l-2.1 2.1"/></svg><span class="tab-full">Cadastros e usuários</span><span class="tab-short">Cadastros</span></button>
+  </nav>
+  <div class="userbox">
+    <div class="user-info"><strong id="userName"></strong><span id="userRole"></span></div>
+    <button class="btn light bell-btn hidden" id="bellBtn" title="Notificações" aria-label="Notificações">
         <svg class="ic" viewBox="0 0 24 24" aria-hidden="true"><path d="M18 9a6 6 0 1 0-12 0c0 6-2.5 7-2.5 7h17S18 15 18 9"/><path d="M10 20a2.2 2.2 0 0 0 4 0"/></svg>
         <span class="bell-badge hidden" id="bellBadge">0</span>
       </button>
-      <button class="btn light" id="changePasswordBtn" title="Alterar minha senha"><svg class="ic" viewBox="0 0 24 24" aria-hidden="true"><circle cx="8" cy="15" r="4.5"/><path d="M11.2 11.8 20 3M16.5 6.5l3 3"/></svg><span class="btn-text">Alterar senha</span></button>
-      <button class="btn gold" id="logoutBtn">Sair</button>
-    </div>
+    <button class="btn light" id="changePasswordBtn" title="Alterar minha senha"><svg class="ic" viewBox="0 0 24 24" aria-hidden="true"><circle cx="8" cy="15" r="4.5"/><path d="M11.2 11.8 20 3M16.5 6.5l3 3"/></svg><span class="btn-text">Alterar senha</span></button>
+    <button class="btn light" id="logoutBtn">Sair</button>
+    <button class="btn light" id="accountBtn" aria-label="Minha conta"><svg class="ic" viewBox="0 0 24 24" aria-hidden="true"><circle cx="12" cy="8" r="4"/><path d="M4 21c1.5-4 4.5-6 8-6s6.5 2 8 6"/></svg></button>
   </div>
 </header>
 
 <main class="wrap">
   <div class="notice hidden" id="modeNotice"></div>
 
-  <nav class="tabs" id="mainTabs" aria-label="Áreas do sistema">
-    <button class="tab active" data-area="cooperativa"><svg class="ic" viewBox="0 0 24 24" aria-hidden="true"><path d="M4 21V5a2 2 0 0 1 2-2h8a2 2 0 0 1 2 2v16M2 21h20M8 7h2m-2 4h2m-2 4h2m4-8h0m0 4h0m0 4h0"/></svg><span class="tab-full">Recebimentos da Cooperativa</span><span class="tab-short">Cooperativa</span></button>
-    <button class="tab" data-area="particular"><svg class="ic" viewBox="0 0 24 24" aria-hidden="true"><circle cx="12" cy="8" r="4"/><path d="M4 21c1.5-4 4.5-6 8-6s6.5 2 8 6"/></svg><span class="tab-full">Compras Particulares</span><span class="tab-short">Particulares</span></button>
-    <button class="tab hidden" data-area="loading" id="loadingTab"><svg class="ic" viewBox="0 0 24 24" aria-hidden="true"><path d="M2 6h12v11H2ZM14 10h4l4 4v3h-8Z"/><circle cx="7" cy="18.5" r="2"/><circle cx="17.5" cy="18.5" r="2"/></svg><span class="tab-full">Carregamentos</span><span class="tab-short">Cargas</span></button>
-    <button class="tab" data-area="admin" id="adminTab"><svg class="ic" viewBox="0 0 24 24" aria-hidden="true"><circle cx="12" cy="12" r="3.2"/><path d="M12 2.8v3M12 18.2v3M2.8 12h3M18.2 12h3M5.5 5.5l2.1 2.1M16.4 16.4l2.1 2.1M18.5 5.5l-2.1 2.1M7.6 16.4l-2.1 2.1"/></svg><span class="tab-full">Cadastros e usuários</span><span class="tab-short">Cadastros</span></button>
-  </nav>
 
   <div class="notice hidden" id="backupReminder"><b>Hora do backup semanal.</b> <span id="backupReminderText"></span>
     <div class="row" style="margin-top:9px"><button class="btn small" id="backupNow">Baixar backup agora</button>
@@ -145,7 +143,7 @@
 
   <section id="loadingArea" class="hidden">
     <div class="bar"><div><h2>Carregamentos</h2><div class="muted">Lotes para o WhatsApp, foto do pedido e histórico do que já foi carregado.</div></div></div>
-    <div class="warnbox hidden" id="ldSetup"><b>Falta um passo no Supabase.</b> Até lá, só administradores veem esta aba e os pedidos não ficam salvos. Copie o código, cole no SQL Editor do Supabase, clique em Run e atualize esta página.
+    <div class="warnbox hidden" id="ldSetup"><b>Falta um passo no Supabase.</b> Sem ele, o número da nota nos pedidos e o histórico de exclusões não funcionam. Copie o código, cole no SQL Editor do Supabase, clique em Run e atualize esta página.
       <div style="margin-top:9px"><button class="btn secondary small" id="ldSetupCopy">Copiar código do Supabase</button></div></div>
     <div class="quick-chips ld-views" role="group" aria-label="O que você quer fazer">
       <button class="qchip active" data-ldview="lots">Lotes para o WhatsApp</button>
@@ -194,15 +192,17 @@
     <div id="ldPhotoView" class="hidden">
       <section class="panel">
         <div class="ph-top">
-          <div class="field ph-name"><label for="phName">Cooperado</label><div class="key-row">
-            <input id="phName" list="phNames" autocomplete="off" placeholder="Escreva ou escolha um nome salvo">
-            <button class="btn secondary" id="phSave">Salvar nome</button></div><datalist id="phNames"></datalist></div>
+          <div class="field ph-name"><label for="phName">Cooperado</label><div class="ph-name-row">
+            <span class="ph-name-input"><input id="phName" list="phNames" autocomplete="off" placeholder="Escreva ou escolha">
+            <button class="ph-name-clear hidden" id="phNameClear" aria-label="Apagar o nome">✕</button></span>
+            <button class="btn secondary" id="phManage">Nomes salvos</button></div>
+            <button class="linkbtn hidden" id="phSave">Salvar este nome para a próxima vez</button>
+            <datalist id="phNames"></datalist></div>
           <div class="field"><label for="phDate">Data do carregamento</label><input id="phDate" type="date"></div>
           <div class="field"><label for="phTime">Horário</label><input id="phTime" type="time"></div>
         </div>
-        <details class="more-data"><summary id="phSavedTitle">Cooperados salvos (0)</summary><div class="chips" id="phSaved"></div></details>
-        <h3 style="margin-top:18px">Produtos</h3>
-        <p class="muted">Dá para copiar as linhas do Excel (produto, quantidade e pedido) e colar no primeiro campo.</p>
+        <div class="panel-head ph-products-head"><h3>Produtos</h3><button class="btn secondary small" id="phReorder" aria-pressed="false">Mudar a ordem</button></div>
+        <p class="muted">No computador, dá para copiar as linhas do Excel e colar no primeiro campo.</p>
         <div class="infobox hidden" id="phHint"></div>
         <datalist id="phProducts"></datalist>
         <div id="phRows"></div>
@@ -212,23 +212,26 @@
         </div>
       </section>
       <section class="panel">
-        <div class="panel-head"><h3>Como a foto vai sair</h3><div class="row">
+        <h3>Como a foto vai sair</h3>
+        <div class="ph-frame"><canvas id="phCanvas" role="img" aria-label="Prévia da foto do pedido"></canvas></div>
+        <div class="ph-out">
+          <button class="btn hidden" id="phShare">Enviar no WhatsApp</button>
           <button class="btn" id="phDownload">Baixar JPG</button>
           <button class="btn secondary" id="phCopy">Copiar foto</button>
-          <button class="btn secondary hidden" id="phShare">Compartilhar</button>
-          <button class="btn secondary" id="phSaveOnly">Salvar sem foto</button></div></div>
-        <p class="muted">Ao baixar, copiar ou compartilhar, o texto do pedido fica em Pedidos salvos. A imagem não é guardada.</p>
-        <canvas id="phCanvas" role="img" aria-label="Prévia da foto do pedido"></canvas>
+          <button class="btn secondary" id="phSaveOnly">Salvar sem foto</button></div>
+        <p class="muted">O texto do pedido fica em Pedidos salvos. A imagem não é guardada.</p>
       </section>
     </div>
 
     <div id="ldOrdersView" class="hidden">
       <div id="orMain">
         <section class="panel">
+          <div class="field"><label for="orQ">Buscar</label><input id="orQ" type="search" placeholder="Cooperado, produto, lote, pedido ou nota fiscal"></div>
+          <details class="or-more" id="orMore"><summary>Filtros e arquivos</summary>
           <div class="or-filters">
-            <div class="field"><label for="orQ">Buscar</label><input id="orQ" type="search" placeholder="Cooperado, produto, lote ou nº do pedido"></div>
             <div class="field"><label for="orFrom">Carregado de</label><input id="orFrom" type="date"></div>
             <div class="field"><label for="orTo">Até</label><input id="orTo" type="date"></div>
+            <div class="field" id="orNfField"><label for="orNf">Nota fiscal</label><select id="orNf"><option value="">Todas</option><option value="sem">Falta informar</option><option value="com">Já informada</option></select></div>
             <button class="btn secondary" id="orClear">Limpar filtros</button>
           </div>
           <div class="row" style="margin-top:14px">
@@ -237,7 +240,7 @@
             <button class="btn secondary" id="orImport">Importar bloco de notas</button>
             <input id="orFile" type="file" accept=".txt,text/plain" hidden>
           </div>
-          <p class="muted" style="margin-bottom:0">Os arquivos saem com os pedidos dos filtros acima. Sem filtro, saem todos.</p>
+          <p class="muted" style="margin-bottom:0">Os arquivos saem com os pedidos da busca e dos filtros. Sem filtro, saem todos.</p></details>
         </section>
         <p class="or-count" id="orCount" aria-live="polite"></p>
         <div id="orList"></div>
@@ -260,21 +263,12 @@
   </section>
 
   <section id="adminArea" class="hidden">
-    <div class="bar"><div><h2>Cadastros e usuários</h2><div class="muted">Pessoas autorizadoras, usuários com acesso e backup dos dados.</div></div></div>
-
-    <section class="panel">
-      <h3>Pessoas que podem autorizar o recebimento</h3>
-      <p class="muted">Esses nomes aparecem para seleção ao importar ou editar uma nota. Você pode excluir um nome a qualquer momento.</p>
-      <div class="row">
-        <div class="field" style="min-width:240px;flex:1"><label>Novo nome</label><input id="newAuthorized" placeholder="Nome de quem pode autorizar"></div>
-        <button class="btn" id="addAuthorized">Salvar nome</button>
-      </div>
-      <div id="authorizedChips" class="chips"></div>
-    </section>
+    <div class="bar"><div><h2>Cadastros e usuários</h2><div class="muted">Acessos, autorizadores, backup e o que foi excluído.</div></div></div>
 
     <section class="panel" id="usersPanel">
       <h3>Usuários com acesso ao sistema</h3>
       <p class="muted" id="usersHint"></p>
+      <details class="form-box" id="userFormBox"><summary id="userFormTitle">Cadastrar novo usuário</summary>
       <form id="userForm" class="formgrid">
         <input type="hidden" id="userEditId">
         <div class="field"><label>Nome</label><input id="userFormName" required placeholder="Nome da pessoa"></div>
@@ -292,11 +286,21 @@
           <button class="btn" type="submit" id="userFormSubmit">Cadastrar usuário</button>
           <button class="btn secondary hidden" type="button" id="userFormCancel">Cancelar edição</button>
         </div></div>
-      </form>
-      <div class="tablewrap" style="margin-top:14px"><table>
+      </form></details>
+      <div class="tablewrap users-table"><table>
         <thead><tr><th>Nome</th><th>E-mail</th><th>Permissão</th><th>Situação</th><th>Ações</th></tr></thead>
         <tbody id="userRows"></tbody>
       </table></div>
+    </section>
+
+    <section class="panel">
+      <h3>Pessoas que podem autorizar o recebimento</h3>
+      <p class="muted">Esses nomes aparecem para seleção ao importar ou editar uma nota. Você pode excluir um nome a qualquer momento.</p>
+      <div class="row">
+        <div class="field" style="min-width:240px;flex:1"><label>Novo nome</label><input id="newAuthorized" placeholder="Nome de quem pode autorizar"></div>
+        <button class="btn" id="addAuthorized">Salvar nome</button>
+      </div>
+      <div id="authorizedChips" class="chips"></div>
     </section>
 
     <section class="panel">
@@ -309,9 +313,16 @@
         </label>
       </div>
     </section>
+
+    <section class="panel">
+      <div class="panel-head"><h3>Histórico de exclusões</h3>
+        <select id="histKind" class="hist-kind" aria-label="Tipo do que foi excluído"><option value="">Tudo</option><option value="notes">Notas fiscais</option><option value="loading_orders">Pedidos carregados</option><option value="cooperados">Cooperados</option><option value="authorized_people">Autorizadores</option><option value="profiles">Usuários</option></select></div>
+      <p class="muted">Mostra quem excluiu e quando, nos últimos 30 dias. Só administradores veem.</p>
+      <div id="histList"></div>
+    </section>
   </section>
 
-  <div class="footer">COAP · Cooperativa Agropecuária Primavera · Controle de Recebimentos · v2.3.0</div>
+  <div class="footer">Cooperativa Agropecuária Primavera. Versão 2.4.0</div>
 </main>
 </div>
 
@@ -333,5 +344,6 @@
 <script src="carregamentos.js"></script>
 <script src="pedidos.js"></script>
 <script src="app.js"></script>
+<script src="historico.js"></script>
 </body>
 </html>
