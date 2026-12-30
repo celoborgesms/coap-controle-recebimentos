@@ -4,11 +4,13 @@
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover">
 <meta name="theme-color" content="#17452f">
-<title>COAP | Controle de Recebimentos v2.4.0</title>
+<title>COAP | Controle de Recebimentos v2.5.0</title>
 <link rel="icon" href="assets/icone-192.png">
 <link rel="apple-touch-icon" href="assets/icone-192.png">
 <link rel="manifest" href="manifest.webmanifest">
 <link rel="stylesheet" href="styles.css">
+<script>/* antes de desenhar a página, para não piscar claro no modo escuro */
+try{var t=localStorage.getItem("coap_tema_v1")||"auto";document.documentElement.dataset.theme=t==="dark"||(t==="auto"&&matchMedia("(prefers-color-scheme: dark)").matches)?"dark":"light"}catch(e){}</script>
 </head>
 <body>
 
@@ -37,12 +39,14 @@
     <h1>Controle de Recebimentos</h1>
   </div>
   <nav class="tabs" id="mainTabs" aria-label="Áreas do sistema">
-    <button class="tab active" data-area="cooperativa"><svg class="ic" viewBox="0 0 24 24" aria-hidden="true"><path d="M4 21V5a2 2 0 0 1 2-2h8a2 2 0 0 1 2 2v16M2 21h20M8 7h2m-2 4h2m-2 4h2m4-8h0m0 4h0m0 4h0"/></svg><span class="tab-full">Cooperativa</span><span class="tab-short">Cooperativa</span></button>
-    <button class="tab" data-area="particular"><svg class="ic" viewBox="0 0 24 24" aria-hidden="true"><circle cx="12" cy="8" r="4"/><path d="M4 21c1.5-4 4.5-6 8-6s6.5 2 8 6"/></svg><span class="tab-full">Compras Particulares</span><span class="tab-short">Particulares</span></button>
+    <button class="tab active" data-area="cooperativa"><svg class="ic" viewBox="0 0 24 24" aria-hidden="true"><path d="M4 21V5a2 2 0 0 1 2-2h8a2 2 0 0 1 2 2v16M2 21h20M8 7h2m-2 4h2m-2 4h2m4-8h0m0 4h0m0 4h0"/></svg><span class="tab-full">Notas da cooperativa</span><span class="tab-short">Cooperativa</span></button>
+    <button class="tab" data-area="particular"><svg class="ic" viewBox="0 0 24 24" aria-hidden="true"><circle cx="12" cy="8" r="4"/><path d="M4 21c1.5-4 4.5-6 8-6s6.5 2 8 6"/></svg><span class="tab-full">Compras particulares</span><span class="tab-short">Particulares</span></button>
     <button class="tab hidden" data-area="loading" id="loadingTab"><svg class="ic" viewBox="0 0 24 24" aria-hidden="true"><path d="M2 6h12v11H2ZM14 10h4l4 4v3h-8Z"/><circle cx="7" cy="18.5" r="2"/><circle cx="17.5" cy="18.5" r="2"/></svg><span class="tab-full">Carregamentos</span><span class="tab-short">Cargas</span></button>
+    <button class="tab hidden" data-area="flyers"><svg class="ic" viewBox="0 0 24 24" aria-hidden="true"><path d="M5 3h14v18H5zM8.500 7h7M8.500 10.500h7M8.500 17h3.500"/><path d="M8.500 13.500h7"/></svg><span class="tab-full">Panfletos</span><span class="tab-short">Panfletos</span></button>
     <button class="tab" data-area="admin" id="adminTab"><svg class="ic" viewBox="0 0 24 24" aria-hidden="true"><circle cx="12" cy="12" r="3.2"/><path d="M12 2.8v3M12 18.2v3M2.8 12h3M18.2 12h3M5.5 5.5l2.1 2.1M16.4 16.4l2.1 2.1M18.5 5.5l-2.1 2.1M7.6 16.4l-2.1 2.1"/></svg><span class="tab-full">Cadastros e usuários</span><span class="tab-short">Cadastros</span></button>
   </nav>
   <div class="userbox">
+    <div id="sideTheme" class="side-theme"></div>
     <div class="user-info"><strong id="userName"></strong><span id="userRole"></span></div>
     <button class="btn light bell-btn hidden" id="bellBtn" title="Notificações" aria-label="Notificações">
         <svg class="ic" viewBox="0 0 24 24" aria-hidden="true"><path d="M18 9a6 6 0 1 0-12 0c0 6-2.5 7-2.5 7h17S18 15 18 9"/><path d="M10 20a2.2 2.2 0 0 0 4 0"/></svg>
@@ -58,6 +62,9 @@
   <div class="notice hidden" id="modeNotice"></div>
 
 
+  <div class="notice hidden" id="ldSetup"><b>Falta um passo no Supabase.</b> Sem ele, a escolha de abas por pessoa, os panfletos salvos e o histórico de alterações não funcionam. Copie o código, cole no SQL Editor do Supabase, clique em Run e atualize esta página.
+    <div class="row" style="margin-top:9px"><button class="btn small" id="ldSetupCopy">Copiar código do Supabase</button></div></div>
+  <div class="empty hidden" id="noTabs">Seu usuário ainda não tem nenhuma aba liberada. Fale com o administrador.</div>
   <div class="notice hidden" id="backupReminder"><b>Hora do backup semanal.</b> <span id="backupReminderText"></span>
     <div class="row" style="margin-top:9px"><button class="btn small" id="backupNow">Baixar backup agora</button>
     <button class="btn secondary small" id="backupLater">Lembrar amanhã</button></div></div>
@@ -143,8 +150,6 @@
 
   <section id="loadingArea" class="hidden">
     <div class="bar"><div><h2>Carregamentos</h2><div class="muted">Lotes para o WhatsApp, foto do pedido e histórico do que já foi carregado.</div></div></div>
-    <div class="warnbox hidden" id="ldSetup"><b>Falta um passo no Supabase.</b> Sem ele, o número da nota nos pedidos e o histórico de exclusões não funcionam. Copie o código, cole no SQL Editor do Supabase, clique em Run e atualize esta página.
-      <div style="margin-top:9px"><button class="btn secondary small" id="ldSetupCopy">Copiar código do Supabase</button></div></div>
     <div class="quick-chips ld-views" role="group" aria-label="O que você quer fazer">
       <button class="qchip active" data-ldview="lots">Lotes para o WhatsApp</button>
       <button class="qchip" data-ldview="photo">Foto do pedido</button>
@@ -262,8 +267,59 @@
     </div>
   </section>
 
+  <section id="flyersArea" class="hidden">
+    <div class="bar"><div><h2>Panfletos</h2><div class="muted">Para grampear na nota fiscal. Cada folha A4 sai com 4 panfletos iguais.</div></div></div>
+    <div class="fl-cols">
+      <div class="fl-edit">
+        <section class="panel">
+          <div class="field"><label for="flModel">Panfleto</label><select id="flModel"></select></div>
+          <div class="row fl-model-actions"><button class="btn secondary" id="flSave">Salvar</button>
+            <button class="btn secondary hidden" id="flSaveAs">Salvar como outro</button>
+            <button class="btn secondary dangertext hidden" id="flDelete">Excluir</button></div>
+          <p class="muted" id="flState" aria-live="polite"></p>
+        </section>
+        <section class="panel">
+          <h3>Ao lado da logo</h3>
+          <div class="fl-choice" role="radiogroup" aria-label="O que aparece ao lado da logo">
+            <label><input type="radio" name="flHero" value="image"><span>Imagem</span></label>
+            <label><input type="radio" name="flHero" value="text"><span>Frase</span></label>
+            <label><input type="radio" name="flHero" value="none"><span>Nada</span></label></div>
+          <div id="flImageBox"><div class="row"><button class="btn secondary" id="flPick">Escolher outra imagem</button>
+            <button class="btn secondary" id="flImgReset">Voltar ao trator</button></div>
+            <input id="flFile" type="file" accept="image/*" hidden>
+            <p class="muted">Imagens deitadas e com fundo branco ficam melhores.</p></div>
+          <div id="flTextBox" class="fl-stack"><div class="row" id="flPhrases" aria-label="Frases prontas"></div>
+            <div class="field"><label for="flSmall">Linha de cima</label><input id="flSmall"></div>
+            <div class="field"><label for="flHeroTitle">Frase principal</label><input id="flHeroTitle"></div>
+            <div class="field"><label for="flHeroText">Texto</label><textarea id="flHeroText" rows="3"></textarea></div></div>
+        </section>
+        <section class="panel">
+          <h3>Orientações</h3>
+          <div class="field"><label for="flTitle">Título do panfleto</label><input id="flTitle"></div>
+          <div id="flItems"></div>
+          <button class="btn secondary" id="flAdd">Adicionar orientação</button>
+        </section>
+        <section class="panel">
+          <h3>Aviso do final</h3>
+          <label class="checkline"><input type="checkbox" id="flNoticeOn"> Mostrar o quadro de aviso</label>
+          <div id="flNoticeBox" class="fl-stack"><div class="field"><label for="flNoticeTitle">Título</label><input id="flNoticeTitle"></div>
+            <div class="field"><label for="flNoticeText">Texto</label><textarea id="flNoticeText" rows="5"></textarea></div></div>
+          <label class="checkline"><input type="checkbox" id="flWheat"> Trigo no rodapé (diminui um pouco a letra)</label>
+        </section>
+      </div>
+      <section class="panel fl-preview">
+        <h3>Tamanho real: 10,5 × 14,8 cm</h3>
+        <canvas id="flCanvas" role="img" aria-label="Prévia do panfleto"></canvas>
+        <p class="warnbox hidden" id="flWarn"></p>
+        <div class="fl-print"><label class="checkline"><input type="checkbox" id="flGray"> Preto e branco</label>
+          <label class="checkline"><input type="checkbox" id="flCut"> Linhas de corte</label></div>
+        <div class="fl-out"><button class="btn" id="flPdf">Baixar PDF</button><button class="btn secondary" id="flPrint">Imprimir</button></div>
+      </section>
+    </div>
+  </section>
+
   <section id="adminArea" class="hidden">
-    <div class="bar"><div><h2>Cadastros e usuários</h2><div class="muted">Acessos, autorizadores, backup e o que foi excluído.</div></div></div>
+    <div class="bar"><div><h2>Cadastros e usuários</h2><div class="muted">Acessos, autorizadores, backup e histórico.</div></div></div>
 
     <section class="panel" id="usersPanel">
       <h3>Usuários com acesso ao sistema</h3>
@@ -274,21 +330,24 @@
         <div class="field"><label>Nome</label><input id="userFormName" required placeholder="Nome da pessoa"></div>
         <div class="field"><label>E-mail (login)</label><input id="userFormEmail" type="email" required placeholder="pessoa@email.com"></div>
         <div class="field"><label id="userPasswordLabel">Senha inicial</label><input id="userFormPassword" type="text" placeholder="Senha que a pessoa usará"></div>
-        <div class="field"><label>Permissão</label><select id="userFormRole">
+        <div class="field"><label>O que pode fazer nas notas</label><select id="userFormRole">
           <option value="operador">Operador — importa, edita e exporta</option>
           <option value="consulta">Somente consulta — vê e exporta</option>
           <option value="admin">Administrador — tudo, inclusive usuários</option>
         </select></div>
-        <div class="field"><label>Permissão extra</label>
-          <label class="checkline"><input type="checkbox" id="userFormLoading"> Carregamentos</label>
-          <span class="field-hint" id="userLoadingHint"></span></div>
-        <div class="field"><label>&nbsp;</label><div class="row">
+        <fieldset class="tabs-pick" id="userTabs"><legend>Abas que a pessoa vê</legend>
+          <label class="checkline"><input type="checkbox" value="cooperativa"> Notas da cooperativa</label>
+          <label class="checkline"><input type="checkbox" value="particular"> Compras particulares</label>
+          <label class="checkline"><input type="checkbox" value="loading"> Carregamentos</label>
+          <label class="checkline"><input type="checkbox" value="flyers"> Panfletos</label>
+          <span class="field-hint" id="userLoadingHint"></span></fieldset>
+        <div class="form-end"><div class="row">
           <button class="btn" type="submit" id="userFormSubmit">Cadastrar usuário</button>
           <button class="btn secondary hidden" type="button" id="userFormCancel">Cancelar edição</button>
         </div></div>
       </form></details>
       <div class="tablewrap users-table"><table>
-        <thead><tr><th>Nome</th><th>E-mail</th><th>Permissão</th><th>Situação</th><th>Ações</th></tr></thead>
+        <thead><tr><th>Nome</th><th>E-mail</th><th>Permissão e abas</th><th>Situação</th><th>Ações</th></tr></thead>
         <tbody id="userRows"></tbody>
       </table></div>
     </section>
@@ -315,14 +374,15 @@
     </section>
 
     <section class="panel">
-      <div class="panel-head"><h3>Histórico de exclusões</h3>
-        <select id="histKind" class="hist-kind" aria-label="Tipo do que foi excluído"><option value="">Tudo</option><option value="notes">Notas fiscais</option><option value="loading_orders">Pedidos carregados</option><option value="cooperados">Cooperados</option><option value="authorized_people">Autorizadores</option><option value="profiles">Usuários</option></select></div>
-      <p class="muted">Mostra quem excluiu e quando, nos últimos 30 dias. Só administradores veem.</p>
+      <div class="panel-head"><h3>Histórico de 30 dias</h3><div class="row">
+        <select id="histAction" class="hist-kind" aria-label="Apagados ou alterados"><option value="">Tudo</option><option value="update">Alterados</option><option value="delete">Apagados</option></select>
+        <select id="histKind" class="hist-kind" aria-label="Tipo do que foi excluído"><option value="">Todos os tipos</option><option value="notes">Notas fiscais</option><option value="loading_orders">Pedidos carregados</option><option value="cooperados">Cooperados</option><option value="authorized_people">Autorizadores</option><option value="profiles">Usuários</option><option value="flyers">Panfletos</option></select></div></div>
+      <p class="muted">Quem apagou ou alterou notas, pedidos e cadastros. Toque para ver o que mudou. Só administradores veem.</p>
       <div id="histList"></div>
     </section>
   </section>
 
-  <div class="footer">Cooperativa Agropecuária Primavera. Versão 2.4.0</div>
+  <div class="footer">Cooperativa Agropecuária Primavera. Versão 2.5.0</div>
 </main>
 </div>
 
@@ -334,15 +394,22 @@
   </div>
 </div>
 
-<div id="toast" class="toast hidden"></div>
+<div class="leave hidden" id="leaveBox" role="alertdialog" aria-labelledby="leaveTitle">
+  <div class="leave-card"><h3 id="leaveTitle">Sair sem salvar?</h3><p>As alterações desta tela vão se perder.</p>
+    <div class="row"><button class="btn" id="leaveStay">Continuar aqui</button><button class="btn danger" id="leaveGo">Sair sem salvar</button></div></div>
+</div>
+
+<div id="toast" class="toast hidden" role="status"></div>
 
 <script src="config.js"></script>
 <script src="https://cdn.jsdelivr.net/npm/@supabase/supabase-js@2/dist/umd/supabase.min.js"></script>
 <script src="https://cdn.jsdelivr.net/npm/exceljs@4.4.0/dist/exceljs.min.js"></script>
 <script src="jspdf.umd.min.js"></script>
 <script src="https://cdn.jsdelivr.net/npm/jspdf-autotable@3.8.2/dist/jspdf.plugin.autotable.min.js"></script>
+<script src="navegacao.js"></script>
 <script src="carregamentos.js"></script>
 <script src="pedidos.js"></script>
+<script src="panfletos.js"></script>
 <script src="app.js"></script>
 <script src="historico.js"></script>
 </body>

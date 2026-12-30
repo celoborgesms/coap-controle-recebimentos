@@ -1,4 +1,7 @@
-/* COAP — Controle de Recebimentos v2.4.0
+/* COAP — Controle de Recebimentos v2.5.0
+   - Abas liberadas por pessoa, modo escuro e botão Voltar (navegacao.js),
+     panfletos (panfletos.js), histórico também de alterações
+   - v2.4.0:
    - Visual novo (menu lateral no PC, barra embaixo no celular), avisos
      do celular corrigidos, histórico de exclusões (historico.js)
    - v2.3.0:
@@ -61,7 +64,7 @@ let people = [];           // nomes autorizadores (strings) — modo local
 let peopleRows = [];       // [{id,name}] — nuvem
 let localUsers = [];       // modo local
 let cloudProfiles = [];    // nuvem
-let me = null;             // {id,name,email,role,canLoading}
+let me = null;             // {id,name,email,role,tabs}
 let expanded = new Set();
 let quickOrder = "";
 let currentPage = 1;      // paginação da lista (10 notas por página)
@@ -123,10 +126,15 @@ function toast(msg, isError, ms) {
 }
 const canEdit = () => me && (me.role === "admin" || me.role === "operador");
 const isAdmin = () => me && me.role === "admin";
-/* permissão extra, somada à função da pessoa; administrador sempre tem */
-const canLoading = () => me && (me.role === "admin" || me.canLoading === true);
-const userFrom = p => ({id: p.id, name: p.name, email: p.email, role: p.role,
-  canLoading: p.can_loading === true});
+/* Abas que cada pessoa vê. Sem lista gravada, vale a regra antiga:
+   as duas de notas, mais Carregamentos para quem tinha a permissão. */
+const TABS = {cooperativa: "Notas da cooperativa", particular: "Compras particulares",
+  loading: "Carregamentos", flyers: "Panfletos"};
+const tabsOf = p => Array.isArray(p.tabs) ? p.tabs.filter(t => TABS[t])
+  : ["cooperativa", "particular", ...(p.can_loading === true ? ["loading"] : [])];
+const canTab = t => !!me && (me.role === "admin" || (t !== "admin" && me.tabs.includes(t)));
+const canLoading = () => canTab("loading");
+const userFrom = p => ({id: p.id, name: p.name, email: p.email, role: p.role, tabs: tabsOf(p)});
 const roleLabel = r => ({admin: "Administrador", operador: "Operador", consulta: "Somente consulta"}[r] || r);
 
 /* Ícones SVG discretos (sem emojis coloridos) */
@@ -305,7 +313,7 @@ function noteStage(n) {
   if (n.entryBilledAt) return {key: "faturada", label: "Entrada faturada"};
   if (!n.dischargeReleasedAt) {
     if (noteHasSemPedido(n) && !String(n.authorized || "").trim())
-      return {key: "aguardando-autorizacao", label: "Sem pedido — aguardando autorização"};
+      return {key: "aguardando-autorizacao", label: "Sem pedido, sem autorização informada"};
     return {key: "pronta-descarga", label: "Pronta p/ liberar descarga"};
   }
   if (noteHasSemPedido(n))
@@ -313,7 +321,7 @@ function noteStage(n) {
   return {key: "pronta-faturamento", label: "Pronta p/ faturamento de entrada"};
 }
 const STAGE_LABELS = {
-  "aguardando-autorizacao": "Aguardando autorização",
+  "aguardando-autorizacao": "Sem pedido, p/ descarga",
   "pronta-descarga": "Pronta p/ descarga",
   "aguardando-pedido": "Aguardando pedido",
   "pronta-faturamento": "Pronta p/ faturar",
@@ -355,20 +363,23 @@ function openModal(title, bodyHTML, opts = {}) {
   $("modalBody").innerHTML = bodyHTML;
   $("modalBox").classList.toggle("wide", !!opts.wide);
   $("modal").classList.remove("hidden");
+  $("modalBox").scrollTop = 0;
   modalOnClose = opts.onClose || null;
+  Nav.modalOpened(opts);
   const first = $("modalBody").querySelector("input,select,textarea,button.btn");
   if (first && !opts.noFocus) setTimeout(() => first.focus(), 30);
 }
 function closeModal() {
   $("modal").classList.add("hidden");
   $("modalBody").innerHTML = "";
+  Nav.modalClosed();
   const cb = modalOnClose; modalOnClose = null;
   if (cb) cb();
 }
-$("closeModal").onclick = closeModal;
-$("modal").addEventListener("click", e => { if (e.target === $("modal")) closeModal(); });
+$("closeModal").onclick = () => Nav.requestClose();
+$("modal").addEventListener("click", e => { if (e.target === $("modal")) Nav.requestClose(); });
 document.addEventListener("keydown", e => {
-  if (e.key === "Escape" && !$("modal").classList.contains("hidden")) closeModal();
+  if (e.key === "Escape" && !$("modal").classList.contains("hidden")) Nav.requestClose();
 });
 function confirmModal({title, message, confirmText = "Confirmar", cancelText = "Cancelar", danger = false}) {
   return new Promise(resolve => {
@@ -565,9 +576,10 @@ async function enterApp(user) {
   $("loginScreen").classList.add("hidden");
   $("app").classList.remove("hidden");
   $("userName").textContent = me.name;
-  $("userRole").textContent = me.email + " · " + roleLabel(me.role);
-  $("adminTab").style.display = isAdmin() ? "" : "none";
-  $("loadingTab").classList.toggle("hidden", !canLoading());
+  $("userRole").textContent = me.email;
+  document.querySelectorAll("#mainTabs .tab").forEach(b => b.classList.toggle("hidden", !canTab(b.dataset.area)));
+  area = Object.keys(TABS).find(canTab) || "none";
+  $("noTabs").classList.toggle("hidden", area !== "none");
   $("registerBtn").style.display = canEdit() ? "" : "none";
   $("bellBtn").classList.toggle("hidden", !CLOUD);
   const notice = $("modeNotice");
@@ -583,6 +595,11 @@ async function enterApp(user) {
   try { await loadData(); }
   catch (e) { toast("Erro ao carregar os dados: " + e.message, true); }
   render();
+  Nav.start({area}, place => {
+    area = place.area; currentPage = 1;
+    if (area === "loading" && place.view) Loading.show(place.view);
+    render();
+  });
   if (isAdmin()) renderAdmin();
   Orders.start();
   if (CLOUD) {
@@ -614,7 +631,8 @@ $("logoutBtn").onclick = async () => {
 };
 $("accountBtn").onclick = () => {
   openModal("Minha conta", `<p class="account-name"><b>${esc(me.name)}</b><span>${esc(me.email)}</span>
-      <span>${esc(roleLabel(me.role))}${canLoading() && !isAdmin() ? " + Carregamentos" : ""}</span></p>
+      <span>${esc(roleLabel(me.role))}</span></p>
+    <p class="account-label">Aparência</p>${Nav.themeHTML()}
     <div class="account-actions"><button class="btn secondary" id="accPwd">Alterar minha senha</button>
     <button class="btn secondary" id="accOut">Sair</button></div>`, {noFocus: true});
   $("accPwd").onclick = () => $("changePasswordBtn").click();
@@ -874,6 +892,7 @@ window.goToNotification = notifId => {
   modalOnClose = null; closeModal();
   const note = notes.find(n => n.id === notif.noteId);
   if (!note) { toast("Esta nota não está mais na lista.", true); return; }
+  if (!canTab(note.area)) { toast("Você não tem acesso à aba desta nota.", true); return; }
   area = note.area;
   quickOrder = "";
   ["q","supplierFilter","memberFilter","productFilter","authorizedFilter",
@@ -1254,9 +1273,6 @@ function updateFilterBadge() {
 /* No máximo UMA ação rápida primária no cartão: a próxima etapa do fluxo. */
 function primaryQuickActionHTML(n) {
   if (!canEdit() || noteStage(n).key === "cancelado") return "";
-  if (!n.dischargeReleasedAt && noteHasSemPedido(n) &&
-      !String(n.authorized || "").trim())
-    return `<button class="smallbtn primary-qa" onclick="openAuthorization('${n.id}')">Registrar autorização</button>`;
   if (!n.dischargeReleasedAt)
     return `<button class="smallbtn primary-qa" onclick="releaseDischarge('${n.id}')">Liberar descarga</button>`;
   if (noteHasSemPedido(n))
@@ -1281,31 +1297,27 @@ function selfAuthorizationError(n) {
       "você não pode autorizar a própria descarga.";
   return "";
 }
+/* sem pedido, o nome de quem autorizou é pedido, mas pode ficar em branco */
+const releaseDetail = n => !noteHasSemPedido(n) ? "com pedido"
+  : n.authorized ? "sem pedido, autorizado por " + n.authorized : "sem pedido, autorização não informada";
 window.releaseDischarge = async id => {
   const n = notes.find(x => x.id === id);
   if (!n || !canEdit()) return;
-  if (noteHasSemPedido(n) && !String(n.authorized || "").trim()) {
-    toast("Sem pedido, a descarga só libera com autorização de outra pessoa. " +
-      "Registre quem autorizou.", true);
-    openAuthorization(id, true);
-    return;
-  }
+  if (noteHasSemPedido(n) && !String(n.authorized || "").trim()) { openAuthorization(id, true); return; }
   const err = selfAuthorizationError(n);
   if (err) { toast(err, true); openAuthorization(id, true); return; }
   n.dischargeReleasedAt = new Date().toISOString();
   n.dischargeReleasedBy = me.name;
-  pushHistory(n, "Descarga liberada",
-    noteHasSemPedido(n) ? "sem pedido, autorizado por " + n.authorized : "com pedido");
+  pushHistory(n, "Descarga liberada", releaseDetail(n));
   await saveNoteQuick(n, "Descarga liberada.");
 };
 window.openAuthorization = (id, thenRelease) => {
   const n = notes.find(x => x.id === id);
   if (!n || !canEdit()) return;
-  openModal("Autorização para descarregar sem pedido", `
-    <p class="muted" style="margin-top:0">A NF <b>${esc(n.nf)}</b> tem produto(s) sem pedido.
-    Quem autorizou a descarga? Precisa ser <b>outra pessoa</b>, não você
-    (${esc(me.name)}).</p>
-    <div class="field"><label>Autorizado por</label>
+  openModal(thenRelease ? "Liberar descarga sem pedido" : "Autorização para descarregar", `
+    <p class="muted" style="margin-top:0">A NF <b>${esc(n.nf)}</b> tem produto sem pedido.
+    Se souber quem autorizou, escreva o nome. Pode deixar em branco.</p>
+    <div class="field"><label for="authName">Autorizado por (opcional)</label>
       <input id="authName" list="authNamesList" value="${esc(n.authorized || "")}"
         placeholder="Nome de quem autorizou">
       <datalist id="authNamesList">${people.map(p =>
@@ -1315,30 +1327,32 @@ window.openAuthorization = (id, thenRelease) => {
     <div class="modal-actions">
       <button class="btn secondary" onclick="closeModal()">Cancelar</button>
       <button class="btn" id="authSave">${thenRelease
-        ? "Salvar autorização e liberar descarga" : "Salvar autorização"}</button>
+        ? "Liberar descarga" : "Salvar autorização"}</button>
     </div>`);
   $("authSave").onclick = async () => {
     const name = $("authName").value.trim();
-    if (!name) { toast("Informe quem autorizou.", true); return; }
-    if (normName(name) === normName(me.name)) {
-      toast("A autorização precisa ser de outra pessoa, não sua.", true);
+    if (!name && !thenRelease) { toast("Escreva quem autorizou.", true); return; }
+    if (name && normName(name) === normName(me.name)) {
+      toast("Quem autoriza precisa ser outra pessoa. Se não souber o nome, deixe em branco.", true);
       return;
     }
-    n.authorized = name;
-    n.authorizationRegisteredAt = ($("authDate").value || todayISO()) +
-      "T" + new Date().toTimeString().slice(0, 8);
-    n.authorizationRegisteredBy = me.name;
-    pushHistory(n, "Autorização registrada", "autorizado por " + name);
+    if (name) {
+      n.authorized = name;
+      n.authorizationRegisteredAt = ($("authDate").value || todayISO()) +
+        "T" + new Date().toTimeString().slice(0, 8);
+      n.authorizationRegisteredBy = me.name;
+      pushHistory(n, "Autorização registrada", "autorizado por " + name);
+    }
     if (name && !people.some(p => normName(p) === normName(name)))
       await addPerson(name, true);
     if (thenRelease) {
       n.dischargeReleasedAt = new Date().toISOString();
       n.dischargeReleasedBy = me.name;
-      pushHistory(n, "Descarga liberada", "sem pedido, autorizado por " + name);
+      pushHistory(n, "Descarga liberada", releaseDetail(n));
     }
     closeModal();
     await saveNoteQuick(n, thenRelease
-      ? "Autorização registrada e descarga liberada."
+      ? "Descarga liberada."
       : "Autorização registrada.");
   };
 };
@@ -1676,7 +1690,7 @@ function noteMoreDataHTML(n) {
 
 function nextActionText(n) {
   const st = noteStage(n).key;
-  return {"aguardando-autorizacao": "Próxima ação: registrar quem autorizou",
+  return {"aguardando-autorizacao": "Próxima ação: liberar a descarga",
     "pronta-descarga": "Próxima ação: liberar a descarga",
     "aguardando-pedido": "Próxima ação: informar o(s) pedido(s)",
     "pronta-faturamento": "Próxima ação: faturar a entrada",
@@ -1688,18 +1702,22 @@ let highlightNoteId = "";
 function render() {
   document.querySelectorAll("#mainTabs .tab").forEach(b =>
     b.classList.toggle("active", b.dataset.area === area));
-  const inAdmin = area === "admin", inLoading = area === "loading";
-  $("notesArea").classList.toggle("hidden", inAdmin || inLoading);
+  const inAdmin = area === "admin", inLoading = area === "loading", inFlyers = area === "flyers";
+  Nav.visit({area, view: inLoading ? Loading.view() : ""});
+  $("notesArea").classList.toggle("hidden", !["cooperativa", "particular"].includes(area));
+  $("flyersArea").classList.toggle("hidden", !inFlyers);
+  if (inFlyers) Flyers.open();
   $("adminArea").classList.toggle("hidden", !inAdmin);
   $("loadingArea").classList.toggle("hidden", !inLoading);
   if (inLoading) { Loading.open(); return; }
+  if (inFlyers || area === "none") return;
   if (inAdmin) { renderAdmin(); return; }
 
   $("areaTitle").textContent = area === "cooperativa" ?
-    "Notas e produtos recebidos" : "Compras Particulares dos Cooperados";
+    "Notas da cooperativa" : "Compras particulares";
   $("areaDesc").textContent = area === "cooperativa" ?
-    "Notas fiscais, lotes, validade e pedidos de compra." :
-    "Notas emitidas em nome de cooperados para compras próprias.";
+    "Notas recebidas, lotes, validade e pedidos de compra." :
+    "Notas em nome dos cooperados, para compras próprias.";
 
   const all = notes.filter(n => n.area === area);
   renderQuickChips(all);
@@ -2215,14 +2233,14 @@ function openNoteEditor(note, mode) {
       ${fieldHTML("CNPJ do emitente", "nf_supplierDoc", formatDoc(editing.supplierDoc), {placeholder: "Opcional"})}
       ${fieldHTML("Empresa emissora", "nf_supplier", editing.supplier, {style: "grid-column:span 2"})}
       <div class="field area-field"><label>Área</label><select id="nf_area">
-        <option value="cooperativa" ${editing.area === "cooperativa" ? "selected" : ""}>Cooperativa</option>
-        <option value="particular" ${editing.area === "particular" ? "selected" : ""}>Compras Particulares</option>
+        ${["cooperativa", "particular"].filter(t => canTab(t) || editing.area === t).map(t =>
+          `<option value="${t}" ${editing.area === t ? "selected" : ""}>${TABS[t]}</option>`).join("")}
       </select></div>
     </div>
     <div class="section-title">Recebimento</div>
     <div class="formgrid">
-      ${fieldHTML("Autorizado a receber por", "nf_authorized", editing.authorized,
-        {list: "authorizedNamesList", placeholder: "Nome de outra pessoa"})}
+      ${fieldHTML("Autorizado a receber por (opcional)", "nf_authorized", editing.authorized,
+        {list: "authorizedNamesList", placeholder: "Quem autorizou"})}
       <datalist id="authorizedNamesList">${people.map(p => `<option value="${esc(p)}">`).join("")}</datalist>
       ${fieldHTML("Data da autorização", "nf_authorizationRegisteredAt",
         String(editing.authorizationRegisteredAt || "").slice(0, 10), {type: "date"})}
@@ -2238,7 +2256,7 @@ function openNoteEditor(note, mode) {
         String(editing.entryBilledAt || "").slice(0, 10), {type: "date"})}
     </div>
     <p class="muted" style="margin:6px 0 0">Com pedido, libera direto. <b>Sem pedido</b>,
-      só libera com autorização de <b>outra pessoa</b>; faturar só com pedido.</p>
+      o nome de quem autorizou é opcional; faturar só com pedido.</p>
     <div class="field" style="margin-top:10px"><label>Observações (manual)</label>
       <textarea id="nf_manualNotes" placeholder="Opcional — só esta observação sai no Excel/PDF">${esc(manualNotesOf(editing))}</textarea></div>
     <div class="section-title">Produtos da nota (${editing.items.length})</div>
@@ -2298,7 +2316,7 @@ function openNoteEditor(note, mode) {
         ? `<button class="btn secondary" id="skipImportBtn">Pular esta nota</button>` : ""}
       <button class="btn secondary" id="cancelEditorBtn">${mode === "import" ? "Cancelar importação" : "Cancelar"}</button>
       <button class="btn" id="saveEditorBtn">${mode === "import" ? "Salvar nota" : "Salvar"}</button>
-    </div>`, {wide: true, noFocus: true,
+    </div>`, {wide: true, noFocus: true, watch: true,
       onClose: () => { editing = null; if (mode === "import") importQueue = []; }});
   editing.items.forEach((_, i) => toggleOrderNumber(i));
   $("applyNoteOrdersBtn").onclick = () => applyNoteOrders();
@@ -2355,12 +2373,6 @@ async function saveEditor() {
     toast(`Informe ao menos um nº de pedido de "${missingOrder.product}" ou marque "Sem pedido".`, true);
     return;
   }
-  if (n.dischargeReleasedAt && noteHasSemPedido(n) &&
-      !String(n.authorized || "").trim()) {
-    toast("Sem pedido, a descarga só libera com autorização de outra pessoa. " +
-      'Preencha "Autorizado a receber por" no Recebimento.', true);
-    return;
-  }
   const selfErr = n.dischargeReleasedAt ? selfAuthorizationError(n) : "";
   if (selfErr) { toast(selfErr, true); return; }
   if (n.entryBilledAt && noteHasSemPedido(n)) {
@@ -2388,7 +2400,7 @@ async function saveEditor() {
     pushHistory(n, "Autorização registrada", "autorizado por " + n.authorized);
   if (n.dischargeReleasedAt && (!before || !before.dischargeReleasedAt))
     pushHistory(n, "Descarga liberada",
-      noteHasSemPedido(n) ? "sem pedido, autorizado por " + n.authorized : "com pedido");
+      releaseDetail(n));
   if (n.checkedBy && (!before || before.checkedBy !== n.checkedBy))
     pushHistory(n, "Conferência registrada", "conferido por " + n.checkedBy);
   if (n.entryBilledAt && (!before || !before.entryBilledAt))
@@ -2455,7 +2467,7 @@ $("xmlFiles").onchange = async e => {
       note.area = area;
       // sugere a área pelo destinatário, mas quem decide é a pessoa na tela
       if (area === "cooperativa" && note.recipient &&
-          !/COOPERATIVA|COAP/i.test(note.recipient)) note.area = "particular";
+          canTab("particular") && !/COOPERATIVA|COAP/i.test(note.recipient)) note.area = "particular";
       parsed.push(note);
     } catch (err) { errors.push(`${file.name}: ${err.message}`); }
   }
@@ -2548,7 +2560,7 @@ async function renderAdmin() {
   if (window.DeletedLog) DeletedLog.refresh();
   $("userRows").innerHTML = users.map(u => `<tr>
     <td class="u-name">${esc(u.name)}${u.email === me.email ? " (você)" : ""}</td>
-    <td>${esc(u.email)}</td><td>${roleLabel(u.role)}${u.role === "admin" || u.can_loading ? " + Carregamentos" : ""}</td>
+    <td>${esc(u.email)}</td><td>${roleLabel(u.role)}<small class="u-tabs">${u.role === "admin" ? "Todas as abas" : esc(tabsOf(u).map(t => TABS[t]).join(", ")) || "Nenhuma aba"}</small></td>
     <td>${u.active ? '<span class="pill">Ativo</span>' : '<span class="pill bad">Desativado</span>'}</td>
     <td>
       <button class="smallbtn" onclick="editUserUI('${u.id}')">Editar</button>
@@ -2558,18 +2570,25 @@ async function renderAdmin() {
   syncLoadingCheck();
 }
 window.removePersonUI = ix => removePerson(people[ix]);
-/* antes do SQL da v2.3 a coluna não existe: a caixa fica travada, com o motivo */
-const loadingFlagReady = () => !CLOUD || cloudProfiles.some(p => "can_loading" in p);
+/* antes do código da v2.5 a coluna das abas não existe: só dá para mudar Carregamentos */
+const tabsReady = () => !CLOUD || cloudProfiles.some(p => "tabs" in p);
+const tabBoxes = () => [...document.querySelectorAll("#userTabs input")];
 function syncLoadingCheck() {
-  const admin = $("userFormRole").value === "admin", ready = loadingFlagReady();
-  $("userFormLoading").disabled = admin || !ready;
-  $("userLoadingHint").textContent = admin ? "Administrador já tem esta permissão."
-    : !ready ? "Para liberar, rode antes o arquivo supabase-atualizacao.sql no Supabase."
-    : "Soma com a permissão escolhida acima.";
+  const admin = $("userFormRole").value === "admin", ready = tabsReady();
+  tabBoxes().forEach(b => {
+    if (admin) { if (!b.disabled) b.dataset.was = b.checked ? "1" : ""; b.checked = true; }
+    else if (b.dataset.was !== undefined) { b.checked = !!b.dataset.was; delete b.dataset.was; }
+    b.disabled = admin || (!ready && b.value !== "loading");
+  });
+  $("userLoadingHint").textContent = admin ? "Administrador vê todas as abas, inclusive Cadastros."
+    : !ready ? "Para escolher as outras abas, rode antes o código da atualização no Supabase."
+    : "A pessoa só vê as abas marcadas.";
 }
+function setTabs(list) { tabBoxes().forEach(b => { delete b.dataset.was; b.disabled = false; b.checked = list.includes(b.value); }); }
 $("userFormRole").addEventListener("change", syncLoadingCheck);
 function resetUserForm() {
   $("userForm").reset();
+  setTabs(["cooperativa", "particular"]);
   $("userEditId").value = "";
   $("userFormEmail").disabled = false;
   $("userPasswordLabel").textContent = "Senha inicial";
@@ -2578,9 +2597,11 @@ function resetUserForm() {
   $("userFormCancel").classList.add("hidden");
   $("userFormTitle").textContent = "Cadastrar novo usuário";
   $("userFormBox").open = false;
+  Nav.sync();
   syncLoadingCheck();
 }
 $("userFormCancel").onclick = resetUserForm;
+Nav.addLayer({isOpen: () => area === "admin" && !!$("userEditId").value, close: resetUserForm});
 window.editUserUI = id => {
   const users = CLOUD ? cloudProfiles : localUsers;
   const u = users.find(x => x.id === id);
@@ -2590,7 +2611,7 @@ window.editUserUI = id => {
   $("userFormEmail").value = u.email;
   $("userFormEmail").disabled = true;
   $("userFormRole").value = u.role;
-  $("userFormLoading").checked = u.can_loading === true;
+  setTabs(tabsOf(u));
   syncLoadingCheck();
   $("userFormPassword").value = "";
   $("userFormPassword").required = false;
@@ -2602,6 +2623,7 @@ window.editUserUI = id => {
   $("userFormTitle").textContent = "Editar " + u.name;
   $("userFormBox").open = true;
   $("userFormBox").scrollIntoView({block: "center"});
+  Nav.sync();
   $("userFormName").focus({preventScroll: true});
 };
 $("userForm").onsubmit = async e => {
@@ -2611,7 +2633,10 @@ $("userForm").onsubmit = async e => {
   const email = $("userFormEmail").value.trim().toLowerCase();
   const password = $("userFormPassword").value;
   const role = $("userFormRole").value;
-  const extra = loadingFlagReady() ? {can_loading: $("userFormLoading").checked} : {};
+  const picked = tabBoxes().filter(b => b.checked).map(b => b.value);
+  if (role !== "admin" && !picked.length) { toast("Marque pelo menos uma aba para a pessoa ver.", true); return; }
+  const extra = {...(!CLOUD || cloudProfiles.some(p => "can_loading" in p) ? {can_loading: picked.includes("loading")} : {}),
+    ...(tabsReady() ? {tabs: picked} : {})};
   try {
     if (CLOUD) {
       if (id) {
@@ -2689,10 +2714,10 @@ window.deleteUserUI = async id => {
 /* Backup JSON */
 $("backupBtn").onclick = async () => {
   let extra;
-  try { extra = {...await Orders.backupData(), ...await Loading.backupData()}; }
+  try { extra = {...await Orders.backupData(), ...await Loading.backupData(), ...await Flyers.backupData()}; }
   catch (e) { toast("Backup não gerado, para não sair incompleto: " + e.message, true, 8000); return; }
   const blob = new Blob([JSON.stringify(
-    {exportedAt: new Date().toISOString(), version: "2.4.0",
+    {exportedAt: new Date().toISOString(), version: "2.5.0",
      notes: notes.map(n => normalizeNoteOrders(JSON.parse(JSON.stringify(n)))),
      people, ...extra}, null, 2)],
     {type: "application/json"});
@@ -2727,6 +2752,7 @@ $("backupFile").onchange = async e => {
     if (data.cooperados || data.productNames)
       await Loading.restore(data.cooperados, data.productNames);
     await Orders.restore(data.orders);
+    await Flyers.restore(data.flyers);
     render(); renderAdmin();
     toast("Backup restaurado.");
   } catch (err) { toast("Não consegui restaurar: " + err.message, true); }

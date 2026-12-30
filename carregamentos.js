@@ -172,13 +172,12 @@ const Loading = (() => {
         productNames = new Map((n.data || []).map(r => [r.sku, r.name]));
       } else if (!["42P01", "PGRST205"].includes(err.code)) problem = err.message;
     }
-    const ordersReady = await Orders.checkReady();
+    await Orders.checkReady();
     if (!cloudReady) {
       cooperados = readLS(LS_COOP, []);
       productNames = new Map(readLS(LS_NAMES, []));
     }
     sortCoops();
-    $("ldSetup").classList.toggle("hidden", !(CLOUD && (!cloudReady || !ordersReady || !Orders.hasV24()) && !problem && isAdmin()));
     if (problem) toast("Não consegui carregar os cooperados salvos: " + problem, true);
   }
   const cleanName = v => String(v || "").replace(/\s+/g, " ").trim().toUpperCase();
@@ -216,7 +215,7 @@ const Loading = (() => {
       <div class="field"><label for="coopName">Nome do cooperado</label><input id="coopName" value="${esc(c.name)}" autocomplete="off"></div>
       <label class="checkline"><input type="checkbox" id="coopOrders" checked> Trocar também nos pedidos já salvos</label>
       <div class="modal-actions"><button type="button" class="btn secondary" id="coopBack">Voltar</button>
-      <button class="btn" type="submit" id="coopSave">Salvar</button></div></form>`);
+      <button class="btn" type="submit" id="coopSave">Salvar</button></div></form>`, {back: openManager});
     $("coopBack").onclick = openManager;
     $("coopForm").onsubmit = async e => {
       e.preventDefault();
@@ -534,7 +533,10 @@ const Loading = (() => {
   }
 
   /* ---------- ligação com a página ---------- */
+  let current = "lots";
   function show(view) {
+    current = view;
+    if (area === "loading") Nav.visit({area, view});
     $("ldLotsView").classList.toggle("hidden", view !== "lots");
     $("ldPhotoView").classList.toggle("hidden", view !== "photo");
     $("ldOrdersView").classList.toggle("hidden", view !== "orders");
@@ -573,14 +575,6 @@ const Loading = (() => {
       if (d.reset !== undefined) { renameProduct(Number(d.reset), load.products[d.reset].original); return; }
       moveIn(load.products, Number(d.up ?? d.down), d.up !== undefined ? -1 : 1);
       renderProducts(); renderText();
-    };
-    $("ldSetupCopy").onclick = async () => {
-      try {
-        const res = await fetch("supabase-atualizacao.sql");
-        if (!res.ok) throw new Error();
-        if (!await copyText(await res.text())) throw new Error();
-        toast("Código copiado. Cole no SQL Editor do Supabase e clique em Run.");
-      } catch { toast("Não consegui copiar. Abra o arquivo supabase-atualizacao.sql no GitHub.", true); }
     };
 
     for (const [id, k] of [["phName", "name"], ["phDate", "date"], ["phTime", "time"]])
@@ -645,7 +639,7 @@ const Loading = (() => {
     started = true;
     photo = readLS(draftKey(), null);
     if (!photo || !Array.isArray(photo.rows) || !photo.rows.length) photo = blankPhoto();
-    bind(); show("lots"); renderPhotoForm();
+    bind(); show(current); renderPhotoForm();
     try { await loadSaved(); }
     catch (e) { toast("Não consegui carregar os cooperados salvos: " + e.message, true); }
     renderCoops(); renderRows();
@@ -665,6 +659,6 @@ const Loading = (() => {
     await loadSaved(); renderCoops();
   }
   const reload = async () => { if (started) { await loadSaved(); renderCoops(); } };
-  return {open, openSaved, reload, backupData, restore, savedNames: () => cooperados.map(c => c.name), fold, toNumber, parseWorkbook, parseOrderCell, buildText, shortLot, parsePasted, dayToISO, drawPhoto};
+  return {open, openSaved, reload, view: () => current, show: v => { if (started) show(v); }, backupData, restore, savedNames: () => cooperados.map(c => c.name), fold, toNumber, parseWorkbook, parseOrderCell, buildText, shortLot, parsePasted, dayToISO, drawPhoto};
 })();
 window.Loading = Loading;
