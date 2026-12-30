@@ -1,7 +1,7 @@
 -- ============================================================
--- COAP — Controle de Recebimentos · atualização v2.4.0
+-- COAP — Controle de Recebimentos · atualização v2.5.0
 -- Cole TODO este arquivo no SQL Editor do Supabase e clique Run.
--- Serve para quem já rodou a v2.3.0 e para quem não rodou.
+-- Serve para quem já rodou qualquer versão anterior.
 -- Não apaga notas, pedidos ou usuários. Pode rodar mais de uma vez.
 -- ============================================================
 
@@ -142,6 +142,88 @@ create trigger log_deletion after delete on public.authorized_people for each ro
 drop trigger if exists log_deletion on public.profiles;
 create trigger log_deletion after delete on public.profiles for each row execute function public.log_deletion();
 
+
+-- ---------- v2.5.0: abas por pessoa, panfletos e histórico de alterações ----------
+-- tabs vazio (null) = regra antiga: as duas de notas, mais Carregamentos se tiver a permissão
+alter table public.profiles add column if not exists tabs text[];
+
+create or replace function public.has_tab(tab text)
+returns boolean language sql stable security definer set search_path = public as $$
+  select exists (select 1 from public.profiles p
+    where p.id = auth.uid() and p.active and (p.role = 'admin' or
+      case when p.tabs is null then tab in ('cooperativa', 'particular') or (tab = 'loading' and p.can_loading)
+        else tab = any (p.tabs) end));
+$$;
+create or replace function public.has_loading_access()
+returns boolean language sql stable security definer set search_path = public as $$
+  select public.has_tab('loading');
+$$;
+
+drop policy if exists "notes: ler" on public.notes;
+create policy "notes: ler" on public.notes for select using (public.has_tab(area));
+drop policy if exists "notes: inserir" on public.notes;
+create policy "notes: inserir" on public.notes for insert
+  with check (public.my_role() in ('admin','operador') and public.has_tab(area));
+drop policy if exists "notes: atualizar" on public.notes;
+create policy "notes: atualizar" on public.notes for update
+  using (public.my_role() in ('admin','operador') and public.has_tab(area))
+  with check (public.my_role() in ('admin','operador') and public.has_tab(area));
+drop policy if exists "notes: excluir" on public.notes;
+create policy "notes: excluir" on public.notes for delete
+  using (public.my_role() in ('admin','operador') and public.has_tab(area));
+
+create table if not exists public.flyers (
+  id uuid primary key default gen_random_uuid(),
+  name text not null unique,
+  data jsonb not null,
+  created_at timestamptz not null default now(),
+  updated_at timestamptz not null default now()
+);
+alter table public.flyers enable row level security;
+drop policy if exists "flyers: panfletos" on public.flyers;
+create policy "flyers: panfletos" on public.flyers for all
+  using (public.has_tab('flyers')) with check (public.has_tab('flyers'));
+grant select, insert, update, delete on public.flyers to authenticated;
+drop trigger if exists log_deletion on public.flyers;
+create trigger log_deletion after delete on public.flyers for each row execute function public.log_deletion();
+
+alter table public.audit_log add column if not exists action text not null default 'delete';
+alter table public.audit_log add column if not exists new_data jsonb;
+
+-- Grava como era e como ficou, só quando muda algo que a pessoa vê
+create or replace function public.log_change()
+returns trigger language plpgsql security definer set search_path = public as $$
+declare
+  a jsonb := to_jsonb(old) - '{updated_at,search_text,created_by,created_at}'::text[];
+  b jsonb := to_jsonb(new) - '{updated_at,search_text,created_by,created_at}'::text[];
+begin
+  if tg_table_name = 'notes' then
+    a := jsonb_set(a, '{data}', (a->'data') - '{updatedAt,history}'::text[]);
+    b := jsonb_set(b, '{data}', (b->'data') - '{updatedAt,history}'::text[]);
+  end if;
+  if a is not distinct from b then return new; end if;
+  insert into public.audit_log (user_id, user_name, entity, action, label, data, new_data)
+  values (auth.uid(),
+    coalesce((select name from public.profiles where id = auth.uid()), 'Direto no banco'),
+    tg_table_name, 'update',
+    case tg_table_name
+      when 'notes' then concat_ws(', ', 'NF ' || coalesce(nullif(b->>'nf', ''), 'sem número'), nullif(b->'data'->>'supplier', ''))
+      when 'loading_orders' then concat_ws(', ', b->>'cooperado', to_char((b->>'load_date')::date, 'DD/MM/YYYY'), nullif(b->>'load_time', ''))
+      else coalesce(b->>'name', '')
+    end, to_jsonb(old), to_jsonb(new));
+  delete from public.audit_log where at < now() - interval '30 days';
+  return new;
+end $$;
+revoke all on function public.log_change() from public, anon, authenticated;
+drop trigger if exists log_change on public.notes;
+create trigger log_change after update on public.notes for each row execute function public.log_change();
+drop trigger if exists log_change on public.loading_orders;
+create trigger log_change after update on public.loading_orders for each row execute function public.log_change();
+drop trigger if exists log_change on public.cooperados;
+create trigger log_change after update on public.cooperados for each row execute function public.log_change();
+drop trigger if exists log_change on public.profiles;
+create trigger log_change after update on public.profiles for each row execute function public.log_change();
+
 create or replace function public.restore_deleted(log_id uuid)
 returns void language plpgsql security definer set search_path = public as $$
 declare
@@ -159,15 +241,28 @@ begin
   if j ? 'created_by' and not exists (select 1 from public.profiles where id = (j->>'created_by')::uuid) then
     j := jsonb_set(j, '{created_by}', 'null'::jsonb);
   end if;
+  if r.action = 'update' then
+    if r.entity = 'notes' then
+      update public.notes set area = j->>'area', access_key = j->>'access_key', nf = j->>'nf', data = j->'data', updated_at = now() where id = (j->>'id')::uuid;
+    elsif r.entity = 'loading_orders' then
+      update public.loading_orders set cooperado = j->>'cooperado', load_date = (j->>'load_date')::date, load_time = j->>'load_time', items = j->'items',
+        note = j->>'note', invoice = coalesce(j->>'invoice', ''), search_text = j->>'search_text', updated_at = now() where id = (j->>'id')::uuid;
+    else raise exception 'Esta alteração não pode ser desfeita por aqui.';
+    end if;
+    get diagnostics n = row_count;
+    if n = 0 then raise exception 'O registro foi apagado depois. Recupere primeiro a exclusão.'; end if;
+  else
   case r.entity
     when 'notes' then insert into public.notes select * from jsonb_populate_record(null::public.notes, j) on conflict do nothing;
     when 'loading_orders' then insert into public.loading_orders select * from jsonb_populate_record(null::public.loading_orders, j) on conflict do nothing;
     when 'cooperados' then insert into public.cooperados select * from jsonb_populate_record(null::public.cooperados, j) on conflict do nothing;
     when 'authorized_people' then insert into public.authorized_people select * from jsonb_populate_record(null::public.authorized_people, j) on conflict do nothing;
     when 'profiles' then insert into public.profiles select * from jsonb_populate_record(null::public.profiles, j) on conflict do nothing;
+    when 'flyers' then insert into public.flyers select * from jsonb_populate_record(null::public.flyers, j) on conflict do nothing;
   end case;
   get diagnostics n = row_count;
   if n = 0 then raise exception 'Já existe um registro igual no sistema.'; end if;
+  end if;
   update public.audit_log set restored_at = now(),
     restored_by = (select name from public.profiles where id = auth.uid()) where id = log_id;
 end $$;

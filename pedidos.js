@@ -10,7 +10,7 @@ const Orders = (() => {
   const T = "loading_orders", LS_ORDERS = "coap_pedidos_salvos_v1", LS_BACKUP = "coap_ultimo_backup_v1",
     LS_SNOOZE = "coap_lembrar_backup_v1", PAGE = 20, WEEK = 7 * 864e5;
   const NO_NAME = "SEM NOME";
-  let ready = false, v24 = false, page = 1, total = 0, list = [], bound = false, seq = 0;
+  let ready = false, v24 = false, v25 = false, page = 1, total = 0, list = [], bound = false, seq = 0;
   let review = null; // {fileName, text, blocks, page, onlyIssues}
   const fold = v => Loading.fold(v);
   // aqui "1.500" é mil e quinhentos (escrito por gente), não um e meio
@@ -246,9 +246,10 @@ const Orders = (() => {
   const NOT_READY = "falta rodar o código da atualização no Supabase.";
   function needReady() { if (CLOUD && !ready) throw new Error(NOT_READY); }
   async function checkReady() {
-    if (!CLOUD) return ready = v24 = true;
+    if (!CLOUD) return ready = v24 = v25 = true;
     const {error} = await sb.from(T).select("id,invoice").limit(1);
     v24 = !error;
+    if (v24) { const p = await sb.from("profiles").select("tabs").limit(1); v25 = !p.error; }
     // 42703: a tabela existe, só falta a coluna da nota fiscal
     ready = !error || error.code === "42703";
     return ready;
@@ -409,7 +410,7 @@ const Orders = (() => {
       <div class="field"><label for="oeDate">Data</label><input id="oeDate" type="date" value="${esc(r.load_date || "")}"></div>
       <div class="field"><label for="oeTime">Horário</label><input id="oeTime" type="time" value="${esc(r.load_time || "")}"></div>
       <p class="muted oe-wide">Para mudar os produtos, use Abrir na foto.</p>
-      <div class="modal-actions oe-wide"><button type="button" class="btn secondary" onclick="closeModal()">Cancelar</button><button class="btn" id="oeSave">Salvar</button></div></form>`);
+      <div class="modal-actions oe-wide"><button type="button" class="btn secondary" onclick="closeModal()">Cancelar</button><button class="btn" id="oeSave">Salvar</button></div></form>`, {watch: true});
     $("oeForm").onsubmit = async e => {
       e.preventDefault();
       const name = clean($("oeName").value).toUpperCase();
@@ -451,10 +452,12 @@ const Orders = (() => {
     $("orMain").classList.add("hidden"); $("orReview").classList.remove("hidden");
     $("imMode").value = got.mode; renderReview();
     $("orReview").scrollIntoView({block: "start"});
+    Nav.sync();
   }
   function closeReview() {
     review = null;
     $("orReview").classList.add("hidden"); $("orMain").classList.remove("hidden");
+    Nav.sync();
   }
   function reviewSummary() {
     const on = review.blocks.filter(b => b.include), dates = on.map(b => b.date).filter(Boolean).sort();
@@ -605,17 +608,27 @@ const Orders = (() => {
     };
   }
   async function start() { // depois do login
+    try { await checkReady(); } catch { ready = false; }
+    $("ldSetup").classList.toggle("hidden", !(CLOUD && isAdmin() && !(ready && v24 && v25)));
+    $("ldSetupCopy").onclick = async () => {
+      try {
+        const res = await fetch("supabase-atualizacao.sql");
+        if (!res.ok) throw new Error();
+        if (!await copyText(await res.text())) throw new Error();
+        toast("Código copiado. Cole no SQL Editor do Supabase e clique em Run.");
+      } catch { toast("Não consegui copiar. Abra o arquivo supabase-atualizacao.sql no GitHub.", true); }
+    };
     if (!canLoading()) return;
     $("backupNow").onclick = () => $("backupBtn").click();
     $("backupLater").onclick = () => {
       localStorage.setItem(LS_SNOOZE, String(Date.now() + 864e5));
       $("backupReminder").classList.add("hidden");
     };
-    try { await checkReady(); } catch { ready = false; }
     remind();
   }
+  Nav.addLayer({isOpen: () => !!review && area === "loading" && !$("ldOrdersView").classList.contains("hidden"), close: closeReview, dirty: () => true});
   function open() { bind(); refresh(); }
-  return {start, open, hasV24: () => v24, renameCooperado, savePhoto, markBackup, backupData, restore, checkReady, isReady: () => ready,
+  return {start, open, hasV24: () => v24, upToDate: () => v24 && v25, renameCooperado, savePhoto, markBackup, backupData, restore, checkReady, isReady: () => ready,
     parseNotepad, parseItem, orderToText, decodeText};
 })();
 window.Orders = Orders;

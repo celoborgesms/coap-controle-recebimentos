@@ -1,4 +1,21 @@
-# COAP — Controle de Recebimentos (v2.4.0)
+# COAP — Controle de Recebimentos (v2.5.0)
+
+Novidades da v2.5.0:
+
+- **Panfletos** (`panfletos.js`): cria o panfleto da nota fiscal, 4 por folha A4,
+  com imagem ou frase ao lado da logo, orientações editáveis, linhas de corte e PDF.
+- **Abas por pessoa**: em Cadastros e usuários, o administrador marca quais abas
+  cada pessoa vê. O banco também bloqueia as notas das abas não liberadas.
+- **Modo escuro**: claro, escuro ou igual ao aparelho (`navegacao.js`).
+- **Botão Voltar no celular**: volta uma tela por vez e só sai do app no segundo
+  toque. Pergunta antes de perder alterações não salvas.
+- **Histórico de 30 dias**: agora mostra também o que foi alterado, com antes e
+  depois, e permite desfazer.
+- **Descarga sem pedido**: o nome de quem autorizou é opcional.
+
+**Precisa rodar uma vez no Supabase:** `supabase-atualizacao.sql`.
+
+## Histórico da v2.4.0
 
 Novidades da v2.4.0:
 
