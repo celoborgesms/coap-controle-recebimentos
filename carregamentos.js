@@ -1,4 +1,4 @@
-/* COAP — Carregamentos (v2.3.0)
+/* COAP — Carregamentos (v2.4.0)
    1) Lotes para o WhatsApp: lê a planilha "Reservas" do WMS, soma por
       produto + lote e monta o texto pronto para copiar.
    2) Foto do pedido: monta a tabela do cooperado (produto, quantidade,
@@ -178,40 +178,94 @@ const Loading = (() => {
       productNames = new Map(readLS(LS_NAMES, []));
     }
     sortCoops();
-    $("ldSetup").classList.toggle("hidden", !(CLOUD && (!cloudReady || !ordersReady) && !problem && isAdmin()));
+    $("ldSetup").classList.toggle("hidden", !(CLOUD && (!cloudReady || !ordersReady || !Orders.hasV24()) && !problem && isAdmin()));
     if (problem) toast("Não consegui carregar os cooperados salvos: " + problem, true);
   }
-  async function saveCooperado() {
-    const name = $("phName").value.replace(/\s+/g, " ").trim().toUpperCase();
+  const cleanName = v => String(v || "").replace(/\s+/g, " ").trim().toUpperCase();
+  const sameName = (a, b) => fold(a) === fold(b);
+  async function addCooperado(value) {
+    const name = cleanName(value);
     if (!name) { toast("Escreva o nome do cooperado.", true); return; }
-    if (cooperados.some(c => fold(c.name) === fold(name))) { toast("Esse cooperado já está salvo."); return; }
+    if (cooperados.some(c => sameName(c.name, name))) { toast("Esse cooperado já está salvo."); return; }
     try {
       if (cloudReady) {
         const {data, error} = await sb.from("cooperados").insert({name}).select("id,name").single();
         if (error) throw new Error(error.message);
         cooperados.push(data);
-      } else {
-        cooperados.push({id: uid(), name});
-        writeLS(LS_COOP, cooperados);
-      }
-      sortCoops(); renderCoops();
-      toast(cloudReady || !CLOUD ? "Cooperado salvo." : "Cooperado salvo só neste navegador.");
+      } else { cooperados.push({id: uid(), name}); writeLS(LS_COOP, cooperados); }
+      sortCoops(); renderCoops(); toast("Cooperado salvo.");
     } catch (e) { toast("Não consegui salvar: " + e.message, true); }
   }
-  async function removeCooperado(id) {
-    const c = cooperados.find(x => x.id === id);
-    if (!c || !await confirmModal({title: "Excluir cooperado salvo",
-      message: `Tirar <b>${esc(c.name)}</b> da lista de nomes salvos?`,
-      confirmText: "Sim, excluir", danger: true})) return;
-    try {
-      if (cloudReady) {
-        const {error} = await sb.from("cooperados").delete().eq("id", id);
-        if (error) throw new Error(error.message);
-      }
-      cooperados = cooperados.filter(x => x.id !== id);
-      if (!cloudReady) writeLS(LS_COOP, cooperados);
-      renderCoops(); toast("Nome excluído.");
-    } catch (e) { toast("Não consegui excluir: " + e.message, true); }
+  async function removeCooperado(c) {
+    if (await confirmModal({title: "Apagar nome salvo", confirmText: "Apagar", danger: true,
+      message: `Tirar <b>${esc(c.name)}</b> da lista de nomes? Os pedidos já salvos continuam.`})) {
+      try {
+        if (cloudReady) {
+          const {error} = await sb.from("cooperados").delete().eq("id", c.id);
+          if (error) throw new Error(error.message);
+        }
+        cooperados = cooperados.filter(x => x.id !== c.id);
+        if (!cloudReady) writeLS(LS_COOP, cooperados);
+        renderCoops(); toast("Nome apagado.");
+      } catch (e) { toast("Não consegui apagar: " + e.message, true); }
+    }
+    openManager();
+  }
+  function editCooperado(c) {
+    openModal("Editar nome", `<form id="coopForm">
+      <div class="field"><label for="coopName">Nome do cooperado</label><input id="coopName" value="${esc(c.name)}" autocomplete="off"></div>
+      <label class="checkline"><input type="checkbox" id="coopOrders" checked> Trocar também nos pedidos já salvos</label>
+      <div class="modal-actions"><button type="button" class="btn secondary" id="coopBack">Voltar</button>
+      <button class="btn" type="submit" id="coopSave">Salvar</button></div></form>`);
+    $("coopBack").onclick = openManager;
+    $("coopForm").onsubmit = async e => {
+      e.preventDefault();
+      const name = cleanName($("coopName").value), old = c.name;
+      if (!name) { toast("Escreva o nome do cooperado.", true); return; }
+      if (cooperados.some(x => x.id !== c.id && sameName(x.name, name))) { toast("Já existe um cooperado salvo com esse nome.", true); return; }
+      const alsoOrders = $("coopOrders").checked;
+      $("coopSave").disabled = true;
+      try {
+        if (cloudReady) {
+          const {error} = await sb.from("cooperados").update({name}).eq("id", c.id);
+          if (error) throw new Error(error.message);
+        }
+        c.name = name; sortCoops();
+        if (!cloudReady) writeLS(LS_COOP, cooperados);
+        const n = alsoOrders ? await Orders.renameCooperado(old, name) : 0;
+        if (sameName(photo.name, old)) {
+          photo.name = name;
+          if (photo.saved && alsoOrders) photo.saved.name = fold(name);
+          saveDraft(); $("phName").value = name; renderPreview();
+        }
+        renderCoops(); openManager();
+        toast("Nome alterado" + (n ? ` e trocado em ${n} pedido${n === 1 ? "" : "s"}.` : "."));
+      } catch (err) { $("coopSave").disabled = false; toast("Não consegui alterar: " + err.message, true); }
+    };
+  }
+  function openManager() {
+    openModal("Cooperados salvos", `
+      <form class="coop-add" id="coopAdd"><input id="coopNew" placeholder="Novo nome" aria-label="Novo nome" autocomplete="off"><button class="btn">Salvar</button></form>
+      ${cooperados.length > 8 ? `<input class="coop-search" id="coopSearch" type="search" placeholder="Procurar" aria-label="Procurar cooperado">` : ""}
+      <div class="coop-list" id="coopList"></div>`, {noFocus: true});
+    const draw = () => {
+      const f = fold($("coopSearch") ? $("coopSearch").value : "");
+      $("coopList").innerHTML = cooperados.filter(c => fold(c.name).includes(f)).map(c => `<div class="coop-row">
+        <button class="coop-pick" data-pick="${esc(c.id)}">${esc(c.name)}</button>
+        <button class="smallbtn" data-edit="${esc(c.id)}" aria-label="Editar ${esc(c.name)}">${icon("pencil")}<span>Editar</span></button>
+        <button class="smallbtn dangertext" data-del="${esc(c.id)}" aria-label="Apagar ${esc(c.name)}">${icon("trash")}<span>Apagar</span></button></div>`).join("") ||
+        `<p class="muted">${cooperados.length ? "Nenhum nome encontrado." : "Nenhum nome salvo ainda."}</p>`;
+    };
+    draw();
+    if ($("coopSearch")) $("coopSearch").oninput = draw;
+    $("coopAdd").onsubmit = async e => { e.preventDefault(); await addCooperado($("coopNew").value); openManager(); };
+    $("coopList").onclick = e => {
+      const b = e.target.closest("button"); if (!b) return;
+      const c = cooperados.find(x => x.id === (b.dataset.pick || b.dataset.edit || b.dataset.del));
+      if (b.dataset.edit) editCooperado(c);
+      else if (b.dataset.del) removeCooperado(c);
+      else { photo.name = $("phName").value = c.name; saveDraft(); renderCoops(); renderPreview(); closeModal(); }
+    };
   }
   async function saveProductName(p) {
     if (!p.sku) return;
@@ -342,15 +396,14 @@ const Loading = (() => {
   }
   function renderCoops() {
     $("phNames").innerHTML = cooperados.map(c => `<option value="${esc(c.name)}">`).join("");
-    $("phSavedTitle").textContent = `Cooperados salvos (${cooperados.length})`;
-    $("phSaved").innerHTML = cooperados.length ? cooperados.map(c => `<span class="chip">
-      <button class="linkbtn" data-pick="${esc(c.id)}">${esc(c.name)}</button>
-      <button data-del="${esc(c.id)}" aria-label="Excluir ${esc(c.name)}">✕</button></span>`).join("")
-      : `<span class="muted">Nenhum nome salvo ainda.</span>`;
+    const name = cleanName(photo.name);
+    $("phManage").textContent = cooperados.length ? `Nomes salvos (${cooperados.length})` : "Nomes salvos";
+    $("phNameClear").classList.toggle("hidden", !name);
+    $("phSave").classList.toggle("hidden", !name || cooperados.some(c => sameName(c.name, name)));
   }
   function renderPhotoForm() {
     $("phName").value = photo.name; $("phDate").value = photo.date; $("phTime").value = photo.time;
-    renderRows(); renderPreview();
+    renderCoops(); renderRows(); renderPreview();
   }
   function renderRows() {
     const known = new Set();
@@ -365,7 +418,7 @@ const Loading = (() => {
       <span class="ph-row-actions">
         <button class="smallbtn" data-rowup="${i}" ${i ? "" : "disabled"} aria-label="Subir linha ${i + 1}">↑</button>
         <button class="smallbtn" data-rowdown="${i}" ${i < photo.rows.length - 1 ? "" : "disabled"} aria-label="Descer linha ${i + 1}">↓</button>
-        <button class="smallbtn dangertext" data-rowdel="${i}" aria-label="Excluir linha ${i + 1}">✕</button>
+        <button class="smallbtn dangertext" data-rowdel="${i}" aria-label="Excluir linha ${i + 1}">${icon("trash")}</button>
       </span></div>`).join("");
   }
   function drawPhoto(canvas, p) {
@@ -435,7 +488,7 @@ const Loading = (() => {
     await photoDone("Pronto.");
   }
   function openSaved(r) {
-    photo = {id: r.id, name: r.cooperado, date: r.load_date || "", time: r.load_time || "", note: r.note || "",
+    photo = {id: r.id, name: r.cooperado, date: r.load_date || "", time: r.load_time || "", note: r.note || "", invoice: r.invoice || "",
       saved: {name: fold(r.cooperado), date: r.load_date || "", time: r.load_time || ""},
       rows: r.items.length ? r.items.map(i => ({...i, product: i.product || "", qty: i.qty || "", order: i.order || ""})) : [blankRow()]};
     saveDraft(); $("phHint").classList.add("hidden"); renderPhotoForm(); show("photo");
@@ -523,20 +576,22 @@ const Loading = (() => {
     };
     $("ldSetupCopy").onclick = async () => {
       try {
-        const res = await fetch("supabase-v2.3.sql");
+        const res = await fetch("supabase-atualizacao.sql");
         if (!res.ok) throw new Error();
         if (!await copyText(await res.text())) throw new Error();
         toast("Código copiado. Cole no SQL Editor do Supabase e clique em Run.");
-      } catch { toast("Não consegui copiar. Abra o arquivo supabase-v2.3.sql no GitHub.", true); }
+      } catch { toast("Não consegui copiar. Abra o arquivo supabase-atualizacao.sql no GitHub.", true); }
     };
 
     for (const [id, k] of [["phName", "name"], ["phDate", "date"], ["phTime", "time"]])
-      $(id).oninput = e => { photo[k] = k === "name" ? e.target.value.toUpperCase() : e.target.value; saveDraft(); renderPreview(); };
-    $("phSave").onclick = saveCooperado;
-    $("phSaved").onclick = e => {
-      const d = e.target.dataset;
-      if (d.del) removeCooperado(d.del);
-      if (d.pick) { photo.name = $("phName").value = cooperados.find(c => c.id === d.pick).name; saveDraft(); renderPreview(); }
+      $(id).oninput = e => { photo[k] = k === "name" ? e.target.value.toUpperCase() : e.target.value; saveDraft(); renderPreview(); if (k === "name") renderCoops(); };
+    $("phSave").onclick = () => addCooperado(photo.name);
+    $("phManage").onclick = openManager;
+    $("phNameClear").onclick = () => { photo.name = $("phName").value = ""; saveDraft(); renderCoops(); renderPreview(); $("phName").focus(); };
+    $("phReorder").onclick = () => {
+      const on = $("phRows").classList.toggle("reordering");
+      $("phReorder").setAttribute("aria-pressed", String(on));
+      $("phReorder").textContent = on ? "Pronto" : "Mudar a ordem";
     };
     $("phRows").oninput = e => {
       const d = e.target.dataset;
@@ -582,7 +637,7 @@ const Loading = (() => {
     $("phCopy").onclick = copyPhoto;
     $("phSaveOnly").onclick = saveOnly;
     $("phShare").onclick = sharePhoto;
-    $("phShare").classList.toggle("hidden", !canShareFiles());
+    if (canShareFiles()) { $("phShare").classList.remove("hidden"); $("phDownload").classList.add("secondary"); }
   }
   /* chamado pelo app.js quando a aba abre */
   async function open() {
@@ -590,7 +645,7 @@ const Loading = (() => {
     started = true;
     photo = readLS(draftKey(), null);
     if (!photo || !Array.isArray(photo.rows) || !photo.rows.length) photo = blankPhoto();
-    bind(); show("lots"); renderCoops(); renderPhotoForm();
+    bind(); show("lots"); renderPhotoForm();
     try { await loadSaved(); }
     catch (e) { toast("Não consegui carregar os cooperados salvos: " + e.message, true); }
     renderCoops(); renderRows();
@@ -609,6 +664,7 @@ const Loading = (() => {
     }
     await loadSaved(); renderCoops();
   }
-  return {open, openSaved, backupData, restore, savedNames: () => cooperados.map(c => c.name), fold, toNumber, parseWorkbook, parseOrderCell, buildText, shortLot, parsePasted, dayToISO, drawPhoto};
+  const reload = async () => { if (started) { await loadSaved(); renderCoops(); } };
+  return {open, openSaved, reload, backupData, restore, savedNames: () => cooperados.map(c => c.name), fold, toNumber, parseWorkbook, parseOrderCell, buildText, shortLot, parsePasted, dayToISO, drawPhoto};
 })();
 window.Loading = Loading;

@@ -1,4 +1,22 @@
-# COAP — Controle de Recebimentos (v2.3.0)
+# COAP — Controle de Recebimentos (v2.4.0)
+
+Novidades da v2.4.0:
+
+- **Visual novo**: menu lateral no computador e barra de navegação embaixo no
+  celular; formulários, usuários e notas reorganizados.
+- **Cooperados salvos**: apagar e editar nome, com opção de trocar também nos
+  pedidos já salvos.
+- **Nota fiscal nos pedidos salvos**: informar, buscar, filtrar os que faltam e
+  exportar.
+- **Histórico de exclusões**: administradores veem quem excluiu nota, pedido,
+  cooperado, autorizador ou usuário nos últimos 30 dias e podem recuperar.
+- **Avisos no celular**: corrigidos (o site não verificava novidades minimizado)
+  e com botão de teste.
+
+**Precisa rodar uma vez no Supabase:** `supabase-atualizacao.sql` (inclui também
+o que era da v2.3.0).
+
+## Histórico da v2.3.0
 
 Novidades da v2.3.0 — aba **Carregamentos**:
 
@@ -24,7 +42,7 @@ Novidades da v2.3.0 — aba **Carregamentos**:
 - **Permissão Carregamentos**: caixa em **Cadastros e usuários** que se soma à
   permissão da pessoa. Administrador sempre tem.
 
-**Precisa rodar uma vez no Supabase:** cole `supabase-v2.3.sql` no SQL Editor e
+**Precisa rodar uma vez no Supabase:** cole `supabase-atualizacao.sql` no SQL Editor e
 clique em Run. Sem isso o site continua funcionando, mas só administradores veem
 a aba, os pedidos não são salvos e os cooperados ficam só no navegador.
 
@@ -183,7 +201,9 @@ Correções desta versão:
 
 - `index.html`, `styles.css`, `app.js` — o sistema.
 - `carregamentos.js`, `pedidos.js` — aba Carregamentos e pedidos salvos.
-- `supabase-v2.3.sql` — atualização do banco para a v2.3.0 (rodar uma vez).
+- `historico.js` — histórico de exclusões.
+- `fonts/` — fonte Barlow (licença OFL).
+- `supabase-atualizacao.sql` — atualização do banco para a versão atual (rodar uma vez).
 - `assets/logo-coap.png` — logotipo.
 - `jspdf.umd.min.js` — biblioteca do PDF (local).
 - `manifest.webmanifest`, `sw.js` — instalação/cache no celular.

@@ -1,1 +1,17 @@
-{"background_color":"#285840","description":"Notas fiscais, defensivos, lotes, validade e pedidos da COAP","display":"standalone","icons":[{"purpose":"any","sizes":"192x192","src":"assets/logo-coap.png","type":"image/png"},{"purpose":"any","sizes":"512x512","src":"assets/logo-coap.png","type":"image/png"}],"lang":"pt-BR","name":"COAP — Controle de Recebimentos","scope":".","short_name":"COAP Recebimentos","start_url":".","theme_color":"#285840"}
+{
+  "name": "COAP — Controle de Recebimentos",
+  "short_name": "COAP",
+  "description": "Notas fiscais, lotes, validade, pedidos e carregamentos da COAP",
+  "lang": "pt-BR",
+  "id": "./",
+  "start_url": ".",
+  "scope": ".",
+  "display": "standalone",
+  "background_color": "#eef2ec",
+  "theme_color": "#17452f",
+  "icons": [
+    {"src": "assets/icone-192.png", "sizes": "192x192", "type": "image/png", "purpose": "any"},
+    {"src": "assets/icone-512.png", "sizes": "512x512", "type": "image/png", "purpose": "any"},
+    {"src": "assets/icone-mascara-512.png", "sizes": "512x512", "type": "image/png", "purpose": "maskable"}
+  ]
+}

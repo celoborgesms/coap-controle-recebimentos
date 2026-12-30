@@ -162,6 +162,97 @@ create policy "backup_log: admin" on public.backup_log
 grant select, insert, update, delete on public.cooperados,
   public.product_names, public.loading_orders, public.backup_log to authenticated;
 
+-- ---------- v2.4.0: nota fiscal no pedido e histórico de exclusões ----------
+alter table public.loading_orders
+  add column if not exists invoice text not null default '';
+
+-- Excluir um usuário não pode travar por causa das notas que ele cadastrou
+alter table public.notes drop constraint if exists notes_created_by_fkey;
+alter table public.notes add constraint notes_created_by_fkey
+  foreign key (created_by) references public.profiles(id) on delete set null;
+
+create table if not exists public.audit_log (
+  id uuid primary key default gen_random_uuid(),
+  at timestamptz not null default now(),
+  user_id uuid,
+  user_name text not null default '',
+  entity text not null,
+  label text not null default '',
+  data jsonb not null,
+  restored_at timestamptz,
+  restored_by text
+);
+create index if not exists audit_log_at_idx on public.audit_log (at desc);
+alter table public.audit_log enable row level security;
+drop policy if exists "audit_log: admin le" on public.audit_log;
+create policy "audit_log: admin le" on public.audit_log
+  for select using (public.my_role() = 'admin' and at > now() - interval '30 days');
+revoke all on public.audit_log from anon, authenticated;
+grant select on public.audit_log to authenticated;
+
+-- Grava quem excluiu e uma cópia do que foi excluído; limpa o que passou de 30 dias
+create or replace function public.log_deletion()
+returns trigger language plpgsql security definer set search_path = public as $$
+declare
+  j jsonb := to_jsonb(old);
+begin
+  insert into public.audit_log (user_id, user_name, entity, label, data)
+  values (auth.uid(),
+    coalesce((select name from public.profiles where id = auth.uid()), 'Direto no banco'),
+    tg_table_name,
+    case tg_table_name
+      when 'notes' then concat_ws(', ', 'NF ' || coalesce(nullif(j->>'nf', ''), 'sem número'), nullif(j->'data'->>'supplier', ''))
+      when 'loading_orders' then concat_ws(', ', j->>'cooperado', to_char((j->>'load_date')::date, 'DD/MM/YYYY'), nullif(j->>'load_time', ''))
+      else coalesce(j->>'name', '')
+    end, j);
+  delete from public.audit_log where at < now() - interval '30 days';
+  return old;
+end $$;
+revoke all on function public.log_deletion() from public, anon, authenticated;
+
+drop trigger if exists log_deletion on public.notes;
+create trigger log_deletion after delete on public.notes for each row execute function public.log_deletion();
+drop trigger if exists log_deletion on public.loading_orders;
+create trigger log_deletion after delete on public.loading_orders for each row execute function public.log_deletion();
+drop trigger if exists log_deletion on public.cooperados;
+create trigger log_deletion after delete on public.cooperados for each row execute function public.log_deletion();
+drop trigger if exists log_deletion on public.authorized_people;
+create trigger log_deletion after delete on public.authorized_people for each row execute function public.log_deletion();
+drop trigger if exists log_deletion on public.profiles;
+create trigger log_deletion after delete on public.profiles for each row execute function public.log_deletion();
+
+create or replace function public.restore_deleted(log_id uuid)
+returns void language plpgsql security definer set search_path = public as $$
+declare
+  r public.audit_log;
+  j jsonb;
+  n integer := 0;
+begin
+  if public.my_role() is distinct from 'admin' then
+    raise exception 'Só o administrador pode recuperar.';
+  end if;
+  select * into r from public.audit_log
+    where id = log_id and restored_at is null and at > now() - interval '30 days' for update;
+  if not found then raise exception 'Este item já foi recuperado ou passou de 30 dias.'; end if;
+  j := r.data;
+  if j ? 'created_by' and not exists (select 1 from public.profiles where id = (j->>'created_by')::uuid) then
+    j := jsonb_set(j, '{created_by}', 'null'::jsonb);
+  end if;
+  case r.entity
+    when 'notes' then insert into public.notes select * from jsonb_populate_record(null::public.notes, j) on conflict do nothing;
+    when 'loading_orders' then insert into public.loading_orders select * from jsonb_populate_record(null::public.loading_orders, j) on conflict do nothing;
+    when 'cooperados' then insert into public.cooperados select * from jsonb_populate_record(null::public.cooperados, j) on conflict do nothing;
+    when 'authorized_people' then insert into public.authorized_people select * from jsonb_populate_record(null::public.authorized_people, j) on conflict do nothing;
+    when 'profiles' then insert into public.profiles select * from jsonb_populate_record(null::public.profiles, j) on conflict do nothing;
+  end case;
+  get diagnostics n = row_count;
+  if n = 0 then raise exception 'Já existe um registro igual no sistema.'; end if;
+  update public.audit_log set restored_at = now(),
+    restored_by = (select name from public.profiles where id = auth.uid()) where id = log_id;
+end $$;
+revoke all on function public.restore_deleted(uuid) from public, anon;
+grant execute on function public.restore_deleted(uuid) to authenticated;
+
 notify pgrst, 'reload schema';
 
 -- ============================================================
