@@ -1,4 +1,25 @@
-# COAP — Controle de Recebimentos (v2.2.2)
+# COAP — Controle de Recebimentos (v2.3.0)
+
+Novidades da v2.3.0 — aba **Carregamentos**:
+
+- **Lotes para o WhatsApp**: escolha a planilha de Reservas (.xlsx) e o site
+  soma as quantidades por produto e lote e monta o texto para copiar. São
+  usadas só as colunas PEDIDO, SKU, PRODUTO, UNIDADE DE MEDIDA, LOTE RESERVADO
+  e ENCONTRADO. A coluna QUANTIDADE é acumulada (vai somando linha a linha) e
+  serve só para conferir se falta produto. Linhas canceladas ficam de fora.
+  A planilha é lida no navegador e não é enviada a nenhum servidor.
+- **Foto do pedido**: cooperado (com nomes salvos), produtos, quantidade,
+  pedido, data e horário viram uma imagem JPG. Aceita colar as linhas do Excel
+  ou aproveitar os produtos da planilha de Reservas.
+- **Permissão Carregamentos**: caixa em **Cadastros e usuários** que se soma à
+  permissão da pessoa. Administrador sempre tem.
+
+**Precisa rodar uma vez no Supabase:** cole `supabase-v2.3.sql` no SQL Editor e
+clique em Run. Sem isso o site continua funcionando, mas só administradores veem
+a aba e os cooperados ficam salvos apenas no navegador.
+
+## Histórico da v2.2.2
+
 
 Novidades da v2.2.2:
 
@@ -151,6 +172,8 @@ Correções desta versão:
 ## Arquivos
 
 - `index.html`, `styles.css`, `app.js` — o sistema.
+- `carregamentos.js` — aba Carregamentos.
+- `supabase-v2.3.sql` — atualização do banco para a v2.3.0 (rodar uma vez).
 - `assets/logo-coap.png` — logotipo.
 - `jspdf.umd.min.js` — biblioteca do PDF (local).
 - `manifest.webmanifest`, `sw.js` — instalação/cache no celular.

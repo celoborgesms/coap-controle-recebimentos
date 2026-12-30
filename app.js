@@ -1,4 +1,7 @@
-/* COAP — Controle de Recebimentos v2.2.2
+/* COAP — Controle de Recebimentos v2.3.0
+   - Aba Carregamentos (carregamentos.js): lotes da planilha para o
+     WhatsApp e foto do pedido, com permissão própria por usuário
+   - v2.2.2 (notificações, pedido por produto)
    - Notificações na nuvem: outra pessoa acrescentou nota/pedido
      (verificação leve a cada 30s com o app aberto; sino + lista)
    - Informar pedido(s) escolhendo em qual(is) produto(s) cada
@@ -55,7 +58,7 @@ let people = [];           // nomes autorizadores (strings) — modo local
 let peopleRows = [];       // [{id,name}] — nuvem
 let localUsers = [];       // modo local
 let cloudProfiles = [];    // nuvem
-let me = null;             // {id,name,email,role}
+let me = null;             // {id,name,email,role,canLoading}
 let expanded = new Set();
 let quickOrder = "";
 let currentPage = 1;      // paginação da lista (10 notas por página)
@@ -117,6 +120,10 @@ function toast(msg, isError, ms) {
 }
 const canEdit = () => me && (me.role === "admin" || me.role === "operador");
 const isAdmin = () => me && me.role === "admin";
+/* permissão extra, somada à função da pessoa; administrador sempre tem */
+const canLoading = () => me && (me.role === "admin" || me.canLoading === true);
+const userFrom = p => ({id: p.id, name: p.name, email: p.email, role: p.role,
+  canLoading: p.can_loading === true});
 const roleLabel = r => ({admin: "Administrador", operador: "Operador", consulta: "Somente consulta"}[r] || r);
 
 /* Ícones SVG discretos (sem emojis coloridos) */
@@ -511,10 +518,10 @@ async function tryLogin(email, password) {
     const {data, error} = await sb.auth.signInWithPassword({email, password});
     if (error) throw new Error("E-mail ou senha incorretos.");
     const {data: prof, error: pe} = await sb.from("profiles")
-      .select("id,name,email,role,active").eq("id", data.user.id).single();
+      .select("*").eq("id", data.user.id).single();
     if (pe || !prof) { await sb.auth.signOut(); throw new Error("Usuário sem cadastro no sistema. Fale com o administrador."); }
     if (!prof.active) { await sb.auth.signOut(); throw new Error("Este acesso foi desativado. Fale com o administrador."); }
-    return {id: prof.id, name: prof.name, email: prof.email, role: prof.role};
+    return userFrom(prof);
   }
   await ensureLocalUsers();
   const u = localUsers.find(x => x.email === email);
@@ -522,21 +529,21 @@ async function tryLogin(email, password) {
     throw new Error("E-mail ou senha incorretos.");
   if (!u.active) throw new Error("Este acesso foi desativado. Fale com o administrador.");
   sessionStorage.setItem(LS.session, u.id);
-  return {id: u.id, name: u.name, email: u.email, role: u.role};
+  return userFrom(u);
 }
 async function restoreSession() {
   if (CLOUD) {
     const {data} = await sb.auth.getSession();
     if (!data.session) return null;
     const {data: prof} = await sb.from("profiles")
-      .select("id,name,email,role,active").eq("id", data.session.user.id).single();
+      .select("*").eq("id", data.session.user.id).single();
     if (!prof || !prof.active) return null;
-    return {id: prof.id, name: prof.name, email: prof.email, role: prof.role};
+    return userFrom(prof);
   }
   await ensureLocalUsers();
   const id = sessionStorage.getItem(LS.session);
   const u = localUsers.find(x => x.id === id && x.active);
-  return u ? {id: u.id, name: u.name, email: u.email, role: u.role} : null;
+  return u ? userFrom(u) : null;
 }
 async function enterApp(user) {
   me = user;
@@ -545,6 +552,7 @@ async function enterApp(user) {
   $("userName").textContent = me.name;
   $("userRole").textContent = me.email + " · " + roleLabel(me.role);
   $("adminTab").style.display = isAdmin() ? "" : "none";
+  $("loadingTab").classList.toggle("hidden", !canLoading());
   $("registerBtn").style.display = canEdit() ? "" : "none";
   $("bellBtn").classList.toggle("hidden", !CLOUD);
   const notice = $("modeNotice");
@@ -1654,9 +1662,11 @@ let highlightNoteId = "";
 function render() {
   document.querySelectorAll("#mainTabs .tab").forEach(b =>
     b.classList.toggle("active", b.dataset.area === area));
-  const inAdmin = area === "admin";
-  $("notesArea").classList.toggle("hidden", inAdmin);
+  const inAdmin = area === "admin", inLoading = area === "loading";
+  $("notesArea").classList.toggle("hidden", inAdmin || inLoading);
   $("adminArea").classList.toggle("hidden", !inAdmin);
+  $("loadingArea").classList.toggle("hidden", !inLoading);
+  if (inLoading) { Loading.open(); return; }
   if (inAdmin) { renderAdmin(); return; }
 
   $("areaTitle").textContent = area === "cooperativa" ?
@@ -2503,21 +2513,32 @@ async function renderAdmin() {
     : "Modo local: estes usuários só existem <b>neste navegador</b>. Para cada pessoa entrar do seu próprio computador com os mesmos dados, ative a nuvem (veja o README.md).";
   if (CLOUD) {
     const {data, error} = await sb.from("profiles")
-      .select("id,name,email,role,active").order("name");
+      .select("*").order("name");
     if (!error) cloudProfiles = data || [];
   }
   const users = CLOUD ? cloudProfiles : localUsers;
   $("userRows").innerHTML = users.map(u => `<tr>
     <td>${esc(u.name)}${u.email === me.email ? " (você)" : ""}</td>
-    <td>${esc(u.email)}</td><td>${roleLabel(u.role)}</td>
+    <td>${esc(u.email)}</td><td>${roleLabel(u.role)}${u.role === "admin" || u.can_loading ? " + Carregamentos" : ""}</td>
     <td>${u.active ? '<span class="pill">Ativo</span>' : '<span class="pill bad">Desativado</span>'}</td>
     <td>
       <button class="smallbtn" onclick="editUserUI('${u.id}')">Editar</button>
       ${u.email !== me.email ? `<button class="smallbtn" onclick="toggleUserUI('${u.id}')">${u.active ? "Desativar" : "Reativar"}</button>
       <button class="smallbtn dangertext" onclick="deleteUserUI('${u.id}')">Excluir</button>` : ""}
     </td></tr>`).join("");
+  syncLoadingCheck();
 }
 window.removePersonUI = ix => removePerson(people[ix]);
+/* antes do SQL da v2.3 a coluna não existe: a caixa fica travada, com o motivo */
+const loadingFlagReady = () => !CLOUD || cloudProfiles.some(p => "can_loading" in p);
+function syncLoadingCheck() {
+  const admin = $("userFormRole").value === "admin", ready = loadingFlagReady();
+  $("userFormLoading").disabled = admin || !ready;
+  $("userLoadingHint").textContent = admin ? "Administrador já tem esta permissão."
+    : !ready ? "Para liberar, rode antes o arquivo supabase-v2.3.sql no Supabase."
+    : "Soma com a permissão escolhida acima.";
+}
+$("userFormRole").addEventListener("change", syncLoadingCheck);
 function resetUserForm() {
   $("userForm").reset();
   $("userEditId").value = "";
@@ -2526,6 +2547,7 @@ function resetUserForm() {
   $("userFormPassword").required = true;
   $("userFormSubmit").textContent = "Cadastrar usuário";
   $("userFormCancel").classList.add("hidden");
+  syncLoadingCheck();
 }
 $("userFormCancel").onclick = resetUserForm;
 window.editUserUI = id => {
@@ -2537,6 +2559,8 @@ window.editUserUI = id => {
   $("userFormEmail").value = u.email;
   $("userFormEmail").disabled = true;
   $("userFormRole").value = u.role;
+  $("userFormLoading").checked = u.can_loading === true;
+  syncLoadingCheck();
   $("userFormPassword").value = "";
   $("userFormPassword").required = false;
   $("userPasswordLabel").textContent = CLOUD
@@ -2553,10 +2577,11 @@ $("userForm").onsubmit = async e => {
   const email = $("userFormEmail").value.trim().toLowerCase();
   const password = $("userFormPassword").value;
   const role = $("userFormRole").value;
+  const extra = loadingFlagReady() ? {can_loading: $("userFormLoading").checked} : {};
   try {
     if (CLOUD) {
       if (id) {
-        const {error} = await sb.from("profiles").update({name, role}).eq("id", id);
+        const {error} = await sb.from("profiles").update({name, role, ...extra}).eq("id", id);
         if (error) throw new Error(error.message);
         if (password) {
           const {error: re} = await sb.auth.resetPasswordForEmail(email);
@@ -2573,21 +2598,21 @@ $("userForm").onsubmit = async e => {
         if (error) throw new Error(error.message);
         if (!data.user) throw new Error("Não foi possível criar o usuário.");
         const {error: pe} = await sb.from("profiles")
-          .insert({id: data.user.id, name, email, role, active: true});
+          .insert({id: data.user.id, name, email, role, active: true, ...extra});
         if (pe) throw new Error("Usuário criado no login, mas falhou o cadastro: " + pe.message);
         toast("Usuário cadastrado. Ele já pode entrar de qualquer computador.");
       }
     } else {
       if (id) {
         const u = localUsers.find(x => x.id === id);
-        u.name = name; u.role = role;
+        u.name = name; u.role = role; Object.assign(u, extra);
         if (password) u.passwordHash = await sha256(u.email + ":" + password);
         toast("Usuário atualizado.");
       } else {
         if (localUsers.some(u => u.email === email))
           throw new Error("Já existe um usuário com esse e-mail.");
         if (!password) throw new Error("Informe a senha inicial.");
-        localUsers.push({id: uid(), name, email, role, active: true,
+        localUsers.push({id: uid(), name, email, role, active: true, ...extra,
           passwordHash: await sha256(email + ":" + password)});
         toast("Usuário cadastrado neste navegador.");
       }
@@ -2630,7 +2655,7 @@ window.deleteUserUI = async id => {
 /* Backup JSON */
 $("backupBtn").onclick = () => {
   const blob = new Blob([JSON.stringify(
-    {exportedAt: new Date().toISOString(), version: "2.2.2",
+    {exportedAt: new Date().toISOString(), version: "2.3.0",
      notes: notes.map(n => normalizeNoteOrders(JSON.parse(JSON.stringify(n)))),
      people}, null, 2)],
     {type: "application/json"});
