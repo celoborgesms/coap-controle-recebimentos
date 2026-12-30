@@ -11,12 +11,22 @@ Novidades da v2.3.0 — aba **Carregamentos**:
 - **Foto do pedido**: cooperado (com nomes salvos), produtos, quantidade,
   pedido, data e horário viram uma imagem JPG. Aceita colar as linhas do Excel
   ou aproveitar os produtos da planilha de Reservas.
+- **Pedidos salvos**: ao baixar, copiar ou compartilhar a foto, o pedido fica
+  salvo em texto (a imagem não). Dá para pesquisar por cooperado, produto, lote,
+  pedido e data, e baixar em Excel ou bloco de notas.
+- **Importar bloco de notas**: lê o .txt antigo, separa data, cooperado e
+  produtos e mostra tudo para conferência antes de salvar. Importar o mesmo
+  arquivo de novo não duplica os pedidos.
+- **Backup**: o JSON agora leva também pedidos, cooperados e nomes de produto, e
+  o site lembra o administrador uma vez por semana.
+- **Correção**: com mais de 1000 notas, o site carregava só as primeiras 1000 (e
+  o backup também). Agora busca todas.
 - **Permissão Carregamentos**: caixa em **Cadastros e usuários** que se soma à
   permissão da pessoa. Administrador sempre tem.
 
 **Precisa rodar uma vez no Supabase:** cole `supabase-v2.3.sql` no SQL Editor e
 clique em Run. Sem isso o site continua funcionando, mas só administradores veem
-a aba e os cooperados ficam salvos apenas no navegador.
+a aba, os pedidos não são salvos e os cooperados ficam só no navegador.
 
 ## Histórico da v2.2.2
 
@@ -172,7 +182,7 @@ Correções desta versão:
 ## Arquivos
 
 - `index.html`, `styles.css`, `app.js` — o sistema.
-- `carregamentos.js` — aba Carregamentos.
+- `carregamentos.js`, `pedidos.js` — aba Carregamentos e pedidos salvos.
 - `supabase-v2.3.sql` — atualização do banco para a v2.3.0 (rodar uma vez).
 - `assets/logo-coap.png` — logotipo.
 - `jspdf.umd.min.js` — biblioteca do PDF (local).

@@ -60,6 +60,10 @@
     <button class="tab" data-area="admin" id="adminTab"><svg class="ic" viewBox="0 0 24 24" aria-hidden="true"><circle cx="12" cy="12" r="3.2"/><path d="M12 2.8v3M12 18.2v3M2.8 12h3M18.2 12h3M5.5 5.5l2.1 2.1M16.4 16.4l2.1 2.1M18.5 5.5l-2.1 2.1M7.6 16.4l-2.1 2.1"/></svg><span class="tab-full">Cadastros e usuários</span><span class="tab-short">Cadastros</span></button>
   </nav>
 
+  <div class="notice hidden" id="backupReminder"><b>Hora do backup semanal.</b> <span id="backupReminderText"></span>
+    <div class="row" style="margin-top:9px"><button class="btn small" id="backupNow">Baixar backup agora</button>
+    <button class="btn secondary small" id="backupLater">Lembrar amanhã</button></div></div>
+
   <section id="notesArea">
     <div class="bar">
       <div>
@@ -140,12 +144,13 @@
   </section>
 
   <section id="loadingArea" class="hidden">
-    <div class="bar"><div><h2>Carregamentos</h2><div class="muted">Lotes da planilha para o WhatsApp e foto do pedido do cooperado.</div></div></div>
-    <div class="warnbox hidden" id="ldSetup"><b>Falta um passo no Supabase.</b> Até lá, só administradores veem esta aba e os cooperados ficam salvos só neste navegador. Copie o código, cole no SQL Editor do Supabase, clique em Run e atualize esta página.
+    <div class="bar"><div><h2>Carregamentos</h2><div class="muted">Lotes para o WhatsApp, foto do pedido e histórico do que já foi carregado.</div></div></div>
+    <div class="warnbox hidden" id="ldSetup"><b>Falta um passo no Supabase.</b> Até lá, só administradores veem esta aba e os pedidos não ficam salvos. Copie o código, cole no SQL Editor do Supabase, clique em Run e atualize esta página.
       <div style="margin-top:9px"><button class="btn secondary small" id="ldSetupCopy">Copiar código do Supabase</button></div></div>
     <div class="quick-chips ld-views" role="group" aria-label="O que você quer fazer">
       <button class="qchip active" data-ldview="lots">Lotes para o WhatsApp</button>
       <button class="qchip" data-ldview="photo">Foto do pedido</button>
+      <button class="qchip" data-ldview="orders">Pedidos salvos</button>
     </div>
 
     <div id="ldLotsView">
@@ -210,9 +215,47 @@
         <div class="panel-head"><h3>Como a foto vai sair</h3><div class="row">
           <button class="btn" id="phDownload">Baixar JPG</button>
           <button class="btn secondary" id="phCopy">Copiar foto</button>
-          <button class="btn secondary hidden" id="phShare">Compartilhar</button></div></div>
+          <button class="btn secondary hidden" id="phShare">Compartilhar</button>
+          <button class="btn secondary" id="phSaveOnly">Salvar sem foto</button></div></div>
+        <p class="muted">Ao baixar, copiar ou compartilhar, o texto do pedido fica em Pedidos salvos. A imagem não é guardada.</p>
         <canvas id="phCanvas" role="img" aria-label="Prévia da foto do pedido"></canvas>
       </section>
+    </div>
+
+    <div id="ldOrdersView" class="hidden">
+      <div id="orMain">
+        <section class="panel">
+          <div class="or-filters">
+            <div class="field"><label for="orQ">Buscar</label><input id="orQ" type="search" placeholder="Cooperado, produto, lote ou nº do pedido"></div>
+            <div class="field"><label for="orFrom">Carregado de</label><input id="orFrom" type="date"></div>
+            <div class="field"><label for="orTo">Até</label><input id="orTo" type="date"></div>
+            <button class="btn secondary" id="orClear">Limpar filtros</button>
+          </div>
+          <div class="row" style="margin-top:14px">
+            <button class="btn gold" id="orExcel">Baixar Excel</button>
+            <button class="btn secondary" id="orTxt">Baixar bloco de notas</button>
+            <button class="btn secondary" id="orImport">Importar bloco de notas</button>
+            <input id="orFile" type="file" accept=".txt,text/plain" hidden>
+          </div>
+          <p class="muted" style="margin-bottom:0">Os arquivos saem com os pedidos dos filtros acima. Sem filtro, saem todos.</p>
+        </section>
+        <p class="or-count" id="orCount" aria-live="polite"></p>
+        <div id="orList"></div>
+        <nav class="pagination hidden" id="orPages" aria-label="Páginas dos pedidos salvos"><button class="smallbtn" id="orPrev">Anterior</button><span id="orPage"></span><button class="smallbtn" id="orNext">Próxima</button></nav>
+      </div>
+      <div id="orReview" class="hidden">
+        <section class="panel">
+          <h3>Conferir antes de salvar</h3>
+          <div class="infobox" id="imSummary"></div>
+          <div class="field im-mode"><label for="imMode">No bloco de notas, a data fica</label><select id="imMode">
+            <option value="before">Antes dos produtos</option><option value="after">Depois dos produtos</option></select>
+            <span class="field-hint">Se as datas saíram no cooperado errado, troque aqui. A separação é refeita e as correções abaixo se perdem.</span></div>
+          <label class="checkline"><input type="checkbox" id="imIssues"> Mostrar só os que precisam de conferência</label>
+          <div class="row" style="margin-top:8px"><button class="btn" id="imSave"></button><button class="btn secondary" id="imCancel">Cancelar</button></div>
+        </section>
+        <div id="imList" style="margin-top:14px"></div>
+        <nav class="pagination hidden" id="imPages" aria-label="Páginas da conferência"><button class="smallbtn" id="imPrev">Anterior</button><span id="imPage"></span><button class="smallbtn" id="imNext">Próxima</button></nav>
+      </div>
     </div>
   </section>
 
@@ -258,7 +301,7 @@
 
     <section class="panel">
       <h3>Backup</h3>
-      <p class="muted">Baixe uma cópia de todas as notas e cadastros em arquivo JSON, ou restaure uma cópia anterior.</p>
+      <p class="muted">Baixe uma cópia de todas as notas, pedidos carregados e cadastros em arquivo JSON, ou restaure uma cópia anterior.</p>
       <div class="row">
         <button class="btn secondary" id="backupBtn">Baixar backup (JSON)</button>
         <label class="btn secondary filelabel">Restaurar backup
@@ -288,6 +331,7 @@
 <script src="jspdf.umd.min.js"></script>
 <script src="https://cdn.jsdelivr.net/npm/jspdf-autotable@3.8.2/dist/jspdf.plugin.autotable.min.js"></script>
 <script src="carregamentos.js"></script>
+<script src="pedidos.js"></script>
 <script src="app.js"></script>
 </body>
 </html>

@@ -172,12 +172,13 @@ const Loading = (() => {
         productNames = new Map((n.data || []).map(r => [r.sku, r.name]));
       } else if (!["42P01", "PGRST205"].includes(err.code)) problem = err.message;
     }
+    const ordersReady = await Orders.checkReady();
     if (!cloudReady) {
       cooperados = readLS(LS_COOP, []);
       productNames = new Map(readLS(LS_NAMES, []));
     }
     sortCoops();
-    $("ldSetup").classList.toggle("hidden", !(CLOUD && !cloudReady && !problem && isAdmin()));
+    $("ldSetup").classList.toggle("hidden", !(CLOUD && (!cloudReady || !ordersReady) && !problem && isAdmin()));
     if (problem) toast("Não consegui carregar os cooperados salvos: " + problem, true);
   }
   async function saveCooperado() {
@@ -420,27 +421,47 @@ const Loading = (() => {
     $("phCanvas").toBlob(b => b ? ok(b) : fail(new Error("imagem não gerada")), type, 0.95));
   const photoFile = () => ["PEDIDO", photo.name.normalize("NFD").replace(/[\u0300-\u036f]/g, "")
     .replace(/[^\w]+/g, "-").replace(/^-|-$/g, ""), photo.date.slice(8, 10) + "-" + photo.date.slice(5, 7)].join("-") + ".jpg";
+  /* A imagem não vai para o banco: só o texto do pedido. */
+  async function photoDone(message) {
+    try {
+      await Orders.savePhoto(photo); saveDraft();
+      toast(message + " Pedido guardado em Pedidos salvos.");
+    } catch (e) { toast(message + " Mas o pedido não ficou salvo: " + e.message, true, 8000); }
+  }
+  async function saveOnly() { // guardar ou corrigir sem gerar imagem
+    if (!photo.name.trim() || !photo.rows.some(r => r.product.trim())) {
+      toast("Preencha o cooperado e pelo menos um produto.", true); return;
+    }
+    await photoDone("Pronto.");
+  }
+  function openSaved(r) {
+    photo = {id: r.id, name: r.cooperado, date: r.load_date || "", time: r.load_time || "", note: r.note || "",
+      saved: {name: fold(r.cooperado), date: r.load_date || "", time: r.load_time || ""},
+      rows: r.items.length ? r.items.map(i => ({...i, product: i.product || "", qty: i.qty || "", order: i.order || ""})) : [blankRow()]};
+    saveDraft(); $("phHint").classList.add("hidden"); renderPhotoForm(); show("photo");
+  }
   async function downloadPhoto() {
     if (!photoReady()) return;
     const a = document.createElement("a");
     a.href = URL.createObjectURL(await photoBlob("image/jpeg"));
     a.download = photoFile(); a.click();
     setTimeout(() => URL.revokeObjectURL(a.href), 5000);
-    toast("Foto JPG baixada.");
+    await photoDone("Foto JPG baixada.");
   }
   async function copyPhoto() {
     if (!photoReady()) return;
     try { // a área de transferência só aceita PNG
       await navigator.clipboard.write([new ClipboardItem({"image/png": photoBlob("image/png")})]);
-      toast("Foto copiada. Cole na conversa do WhatsApp.");
-    } catch { toast("Este navegador não deixou copiar a foto. Use Baixar JPG.", true); }
+    } catch { toast("Este navegador não deixou copiar a foto. Use Baixar JPG.", true); return; }
+    await photoDone("Foto copiada.");
   }
   async function sharePhoto() {
     if (!photoReady()) return;
     try {
       const file = new File([await photoBlob("image/jpeg")], photoFile(), {type: "image/jpeg"});
       await navigator.share({files: [file]});
-    } catch (e) { if (e.name !== "AbortError") toast("Não consegui compartilhar. Use Baixar JPG.", true); }
+    } catch (e) { if (e.name !== "AbortError") toast("Não consegui compartilhar. Use Baixar JPG.", true); return; }
+    await photoDone("Foto compartilhada.");
   }
   const canShareFiles = () => { try {
     return !!navigator.canShare && navigator.canShare({files: [new File(["x"], "x.jpg", {type: "image/jpeg"})]});
@@ -463,6 +484,8 @@ const Loading = (() => {
   function show(view) {
     $("ldLotsView").classList.toggle("hidden", view !== "lots");
     $("ldPhotoView").classList.toggle("hidden", view !== "photo");
+    $("ldOrdersView").classList.toggle("hidden", view !== "orders");
+    if (view === "orders") Orders.open();
     document.querySelectorAll("[data-ldview]").forEach(b => {
       b.classList.toggle("active", b.dataset.ldview === view);
       b.setAttribute("aria-pressed", String(b.dataset.ldview === view));
@@ -557,6 +580,7 @@ const Loading = (() => {
     $("phClear").onclick = async () => { if (await askReplace()) { photo = blankPhoto(); saveDraft(); renderPhotoForm(); $("phHint").classList.add("hidden"); } };
     $("phDownload").onclick = downloadPhoto;
     $("phCopy").onclick = copyPhoto;
+    $("phSaveOnly").onclick = saveOnly;
     $("phShare").onclick = sharePhoto;
     $("phShare").classList.toggle("hidden", !canShareFiles());
   }
@@ -571,6 +595,20 @@ const Loading = (() => {
     catch (e) { toast("Não consegui carregar os cooperados salvos: " + e.message, true); }
     renderCoops(); renderRows();
   }
-  return {open, parseWorkbook, parseOrderCell, buildText, shortLot, parsePasted, dayToISO, drawPhoto};
+  const backupData = async () => { if (!started) await loadSaved(); return {
+    cooperados: cooperados.map(c => c.name), productNames: [...productNames]}; };
+  async function restore(names, products) {
+    names = (names || []).filter(n => !cooperados.some(c => fold(c.name) === fold(n)));
+    if (cloudReady) {
+      const a = names.length ? await sb.from("cooperados").upsert(names.map(name => ({name})), {onConflict: "name", ignoreDuplicates: true}) : {};
+      const b = (products || []).length ? await sb.from("product_names").upsert(products.map(([sku, name]) => ({sku, name}))) : {};
+      if (a.error || b.error) throw new Error((a.error || b.error).message);
+    } else {
+      cooperados.push(...names.map(name => ({id: uid(), name}))); writeLS(LS_COOP, cooperados);
+      (products || []).forEach(([k, v]) => productNames.set(k, v)); writeLS(LS_NAMES, [...productNames]);
+    }
+    await loadSaved(); renderCoops();
+  }
+  return {open, openSaved, backupData, restore, savedNames: () => cooperados.map(c => c.name), fold, toNumber, parseWorkbook, parseOrderCell, buildText, shortLot, parsePasted, dayToISO, drawPhoto};
 })();
 window.Loading = Loading;

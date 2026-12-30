@@ -367,12 +367,12 @@ $("modal").addEventListener("click", e => { if (e.target === $("modal")) closeMo
 document.addEventListener("keydown", e => {
   if (e.key === "Escape" && !$("modal").classList.contains("hidden")) closeModal();
 });
-function confirmModal({title, message, confirmText = "Confirmar", danger = false}) {
+function confirmModal({title, message, confirmText = "Confirmar", cancelText = "Cancelar", danger = false}) {
   return new Promise(resolve => {
     openModal(title, `
       <p style="margin:4px 0 6px">${message}</p>
       <div class="modal-actions">
-        <button class="btn secondary" id="cmCancel">Cancelar</button>
+        <button class="btn secondary" id="cmCancel">${esc(cancelText)}</button>
         <button class="btn ${danger ? "danger" : ""}" id="cmOk">${esc(confirmText)}</button>
       </div>`, {onClose: () => resolve(false)});
     $("cmCancel").onclick = () => closeModal();
@@ -477,14 +477,26 @@ async function removeNotePersist(id) {
     noteMeta.delete(id);
   } else saveLocal();
 }
+/* O Supabase devolve no máximo 1000 linhas por consulta: sem buscar em
+   partes, as notas além disso sumiriam da tela e do backup. */
+async function fetchAllRows(query, size = 1000) {
+  const rows = [];
+  for (;;) {
+    const {data, error} = await query().range(rows.length, rows.length + size - 1);
+    if (error) throw new Error(error.message);
+    rows.push(...(data || []));
+    if (!data || data.length < size) return rows;
+  }
+}
 async function loadData() {
   if (CLOUD) {
     const [n, p] = await Promise.all([
-      sb.from("notes").select("id,updated_at,created_by,data")
-        .order("updated_at", {ascending: false}),
+      fetchAllRows(() => sb.from("notes")
+        .select("id,updated_at,created_by,data").order("id"))
+        .then(data => ({data: data.sort((a, b) =>
+          String(b.updated_at).localeCompare(String(a.updated_at)))})),
       sb.from("authorized_people").select("id,name").order("name")
     ]);
-    if (n.error) throw new Error(n.error.message);
     if (p.error) throw new Error(p.error.message);
     notes = (n.data || []).map(r => normalizeNoteOrders(r.data));
     if (!notifBaselineReady)
@@ -569,6 +581,7 @@ async function enterApp(user) {
   catch (e) { toast("Erro ao carregar os dados: " + e.message, true); }
   render();
   if (isAdmin()) renderAdmin();
+  Orders.start();
   if (CLOUD) {
     // nomes de quem fez cada coisa (para as notificações)
     try {
@@ -814,10 +827,8 @@ async function pollNotifications() {
   if (!CLOUD || !me || document.hidden || notifChecking) return;
   notifChecking = true;
   try {
-    const {data: metas, error} = await sb.from("notes")
-      .select("id,updated_at,created_by");
-    if (error) throw new Error(error.message);
-    const rows = metas || [];
+    const rows = await fetchAllRows(() => sb.from("notes")
+      .select("id,updated_at,created_by").order("id"));
     const needData = rows.filter(r => {
       const meta = noteMeta.get(r.id);
       return !meta || meta.updated_at !== r.updated_at;
@@ -2653,18 +2664,22 @@ window.deleteUserUI = async id => {
 };
 
 /* Backup JSON */
-$("backupBtn").onclick = () => {
+$("backupBtn").onclick = async () => {
+  let extra;
+  try { extra = {...await Orders.backupData(), ...await Loading.backupData()}; }
+  catch (e) { toast("Backup não gerado, para não sair incompleto: " + e.message, true, 8000); return; }
   const blob = new Blob([JSON.stringify(
     {exportedAt: new Date().toISOString(), version: "2.3.0",
      notes: notes.map(n => normalizeNoteOrders(JSON.parse(JSON.stringify(n)))),
-     people}, null, 2)],
+     people, ...extra}, null, 2)],
     {type: "application/json"});
   const a = document.createElement("a");
   a.href = URL.createObjectURL(blob);
   a.download = `COAP-backup-${todayISO()}.json`;
   a.click();
   URL.revokeObjectURL(a.href);
-  toast("Backup baixado.");
+  try { await Orders.markBackup(); } catch { /* só o lembrete depende disso */ }
+  toast(`Backup baixado: ${notes.length} nota(s) e ${(extra.orders || []).length} pedido(s) carregado(s).`);
 };
 $("backupFile").onchange = async e => {
   if (!isAdmin()) { toast("Só o administrador restaura backup.", true); return; }
@@ -2676,7 +2691,7 @@ $("backupFile").onchange = async e => {
     if (!Array.isArray(data.notes)) throw new Error("arquivo de backup inválido");
     const ok = await confirmModal({
       title: "Restaurar backup",
-      message: `O backup tem <b>${data.notes.length} nota(s)</b>. Notas com a mesma chave serão atualizadas e as novas serão adicionadas. Continuar?`,
+      message: `O backup tem <b>${data.notes.length} nota(s)</b> e <b>${(data.orders || []).length} pedido(s) carregado(s)</b>. Notas com a mesma chave serão atualizadas e as novas serão adicionadas. Continuar?`,
       confirmText: "Restaurar"});
     if (!ok) return;
     for (const n of data.notes) {
@@ -2686,6 +2701,9 @@ $("backupFile").onchange = async e => {
       await persistNote(n);
     }
     for (const p of (data.people || [])) await addPerson(p, true);
+    if (data.cooperados || data.productNames)
+      await Loading.restore(data.cooperados, data.productNames);
+    await Orders.restore(data.orders);
     render(); renderAdmin();
     toast("Backup restaurado.");
   } catch (err) { toast("Não consegui restaurar: " + err.message, true); }

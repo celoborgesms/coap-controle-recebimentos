@@ -120,8 +120,47 @@ create policy "product_names: carregamentos" on public.product_names
   for all using (public.has_loading_access())
   with check (public.has_loading_access());
 
-grant select, insert, update, delete
-  on public.cooperados, public.product_names to authenticated;
+-- Pedidos carregados, só em texto (a foto não é guardada)
+create table if not exists public.loading_orders (
+  id uuid primary key default gen_random_uuid(),
+  cooperado text not null,
+  load_date date,
+  load_time text not null default '',
+  items jsonb not null default '[]'::jsonb,
+  note text not null default '',
+  raw text not null default '',
+  source text not null default 'foto' check (source in ('foto','importado')),
+  fingerprint text unique,
+  search_text text not null default '',
+  created_by uuid references public.profiles(id) on delete set null,
+  created_at timestamptz not null default now(),
+  updated_at timestamptz not null default now()
+);
+create index if not exists loading_orders_date_idx
+  on public.loading_orders (load_date desc nulls last);
+
+-- Quando foi o último backup (para o lembrete semanal)
+create table if not exists public.backup_log (
+  id uuid primary key default gen_random_uuid(),
+  created_by uuid references public.profiles(id) on delete set null,
+  created_at timestamptz not null default now()
+);
+
+alter table public.loading_orders enable row level security;
+alter table public.backup_log enable row level security;
+
+drop policy if exists "loading_orders: carregamentos" on public.loading_orders;
+create policy "loading_orders: carregamentos" on public.loading_orders
+  for all using (public.has_loading_access())
+  with check (public.has_loading_access());
+
+drop policy if exists "backup_log: admin" on public.backup_log;
+create policy "backup_log: admin" on public.backup_log
+  for all using (public.my_role() = 'admin')
+  with check (public.my_role() = 'admin');
+
+grant select, insert, update, delete on public.cooperados,
+  public.product_names, public.loading_orders, public.backup_log to authenticated;
 
 notify pgrst, 'reload schema';
 
