@@ -4,7 +4,7 @@
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover">
 <meta name="theme-color" content="#285840">
-<title>COAP | Controle de Recebimentos v2.2.2</title>
+<title>COAP | Controle de Recebimentos v2.3.0</title>
 <link rel="icon" href="assets/logo-coap.png">
 <link rel="manifest" href="manifest.webmanifest">
 <link rel="stylesheet" href="styles.css">
@@ -56,8 +56,13 @@
   <nav class="tabs" id="mainTabs" aria-label="Áreas do sistema">
     <button class="tab active" data-area="cooperativa"><svg class="ic" viewBox="0 0 24 24" aria-hidden="true"><path d="M4 21V5a2 2 0 0 1 2-2h8a2 2 0 0 1 2 2v16M2 21h20M8 7h2m-2 4h2m-2 4h2m4-8h0m0 4h0m0 4h0"/></svg><span class="tab-full">Recebimentos da Cooperativa</span><span class="tab-short">Cooperativa</span></button>
     <button class="tab" data-area="particular"><svg class="ic" viewBox="0 0 24 24" aria-hidden="true"><circle cx="12" cy="8" r="4"/><path d="M4 21c1.5-4 4.5-6 8-6s6.5 2 8 6"/></svg><span class="tab-full">Compras Particulares</span><span class="tab-short">Particulares</span></button>
+    <button class="tab hidden" data-area="loading" id="loadingTab"><svg class="ic" viewBox="0 0 24 24" aria-hidden="true"><path d="M2 6h12v11H2ZM14 10h4l4 4v3h-8Z"/><circle cx="7" cy="18.5" r="2"/><circle cx="17.5" cy="18.5" r="2"/></svg><span class="tab-full">Carregamentos</span><span class="tab-short">Cargas</span></button>
     <button class="tab" data-area="admin" id="adminTab"><svg class="ic" viewBox="0 0 24 24" aria-hidden="true"><circle cx="12" cy="12" r="3.2"/><path d="M12 2.8v3M12 18.2v3M2.8 12h3M18.2 12h3M5.5 5.5l2.1 2.1M16.4 16.4l2.1 2.1M18.5 5.5l-2.1 2.1M7.6 16.4l-2.1 2.1"/></svg><span class="tab-full">Cadastros e usuários</span><span class="tab-short">Cadastros</span></button>
   </nav>
+
+  <div class="notice hidden" id="backupReminder"><b>Hora do backup semanal.</b> <span id="backupReminderText"></span>
+    <div class="row" style="margin-top:9px"><button class="btn small" id="backupNow">Baixar backup agora</button>
+    <button class="btn secondary small" id="backupLater">Lembrar amanhã</button></div></div>
 
   <section id="notesArea">
     <div class="bar">
@@ -138,6 +143,122 @@
     </section>
   </section>
 
+  <section id="loadingArea" class="hidden">
+    <div class="bar"><div><h2>Carregamentos</h2><div class="muted">Lotes para o WhatsApp, foto do pedido e histórico do que já foi carregado.</div></div></div>
+    <div class="warnbox hidden" id="ldSetup"><b>Falta um passo no Supabase.</b> Até lá, só administradores veem esta aba e os pedidos não ficam salvos. Copie o código, cole no SQL Editor do Supabase, clique em Run e atualize esta página.
+      <div style="margin-top:9px"><button class="btn secondary small" id="ldSetupCopy">Copiar código do Supabase</button></div></div>
+    <div class="quick-chips ld-views" role="group" aria-label="O que você quer fazer">
+      <button class="qchip active" data-ldview="lots">Lotes para o WhatsApp</button>
+      <button class="qchip" data-ldview="photo">Foto do pedido</button>
+      <button class="qchip" data-ldview="orders">Pedidos salvos</button>
+    </div>
+
+    <div id="ldLotsView">
+      <section class="panel">
+        <div class="ld-drop" id="ldDrop">
+          <button class="btn" id="ldPick"><svg class="ic" viewBox="0 0 24 24" aria-hidden="true"><path d="M12 16V5m0 0L7.5 9.5M12 5l4.5 4.5M4 19h16"/></svg> Escolher planilha</button>
+          <span class="muted">Planilha de Reservas (.xlsx). No computador, também dá para arrastar o arquivo até aqui.</span>
+          <strong id="ldFileName"></strong>
+          <input id="ldFile" type="file" accept=".xlsx" hidden>
+        </div>
+        <div class="field hidden" id="ldLoadField" style="margin-top:12px"><label for="ldLoad">Carregamento</label><select id="ldLoad"></select></div>
+      </section>
+      <div id="ldResult" class="hidden">
+        <div class="ld-head"><h3 id="ldTitle"></h3><div class="muted" id="ldInfo"></div></div>
+        <div class="warnbox hidden" id="ldWarnings"></div>
+        <div class="ld-cols">
+          <section class="panel">
+            <div class="panel-head"><h3>Texto para copiar</h3></div>
+            <div class="ld-options">
+              <div class="field"><label for="ldStyle">Separação dos produtos</label><select id="ldStyle">
+                <option value="space">Linha em branco entre eles</option>
+                <option value="dash">Traço na frente, sem espaço</option></select></div>
+              <label class="checkline"><input type="checkbox" id="ldShort" checked> Encurtar lote (111-26-84000 vira 111-26)</label>
+            </div>
+            <textarea id="ldText" class="ld-text" aria-label="Texto para o WhatsApp" spellcheck="false"></textarea>
+            <div class="row" style="margin-top:12px">
+              <button class="btn" id="ldCopy">Copiar texto</button>
+              <button class="btn secondary" id="ldWhats">Abrir no WhatsApp</button>
+            </div>
+          </section>
+          <section class="panel">
+            <div class="panel-head"><h3>Produtos da planilha</h3><button class="btn secondary small" id="ldAZ">Ordem A–Z</button></div>
+            <p class="muted">Corrigiu um nome aqui? Ele fica salvo para as próximas planilhas. Mudar esta lista refaz o texto.</p>
+            <div id="ldProducts"></div>
+            <button class="btn secondary" id="ldToPhoto" style="margin-top:12px">Usar na foto do pedido</button>
+          </section>
+        </div>
+      </div>
+    </div>
+
+    <div id="ldPhotoView" class="hidden">
+      <section class="panel">
+        <div class="ph-top">
+          <div class="field ph-name"><label for="phName">Cooperado</label><div class="key-row">
+            <input id="phName" list="phNames" autocomplete="off" placeholder="Escreva ou escolha um nome salvo">
+            <button class="btn secondary" id="phSave">Salvar nome</button></div><datalist id="phNames"></datalist></div>
+          <div class="field"><label for="phDate">Data do carregamento</label><input id="phDate" type="date"></div>
+          <div class="field"><label for="phTime">Horário</label><input id="phTime" type="time"></div>
+        </div>
+        <details class="more-data"><summary id="phSavedTitle">Cooperados salvos (0)</summary><div class="chips" id="phSaved"></div></details>
+        <h3 style="margin-top:18px">Produtos</h3>
+        <p class="muted">Dá para copiar as linhas do Excel (produto, quantidade e pedido) e colar no primeiro campo.</p>
+        <div class="infobox hidden" id="phHint"></div>
+        <datalist id="phProducts"></datalist>
+        <div id="phRows"></div>
+        <div class="row" style="margin-top:10px">
+          <button class="btn secondary" id="phAdd">Adicionar produto</button>
+          <button class="btn secondary" id="phClear">Limpar tudo</button>
+        </div>
+      </section>
+      <section class="panel">
+        <div class="panel-head"><h3>Como a foto vai sair</h3><div class="row">
+          <button class="btn" id="phDownload">Baixar JPG</button>
+          <button class="btn secondary" id="phCopy">Copiar foto</button>
+          <button class="btn secondary hidden" id="phShare">Compartilhar</button>
+          <button class="btn secondary" id="phSaveOnly">Salvar sem foto</button></div></div>
+        <p class="muted">Ao baixar, copiar ou compartilhar, o texto do pedido fica em Pedidos salvos. A imagem não é guardada.</p>
+        <canvas id="phCanvas" role="img" aria-label="Prévia da foto do pedido"></canvas>
+      </section>
+    </div>
+
+    <div id="ldOrdersView" class="hidden">
+      <div id="orMain">
+        <section class="panel">
+          <div class="or-filters">
+            <div class="field"><label for="orQ">Buscar</label><input id="orQ" type="search" placeholder="Cooperado, produto, lote ou nº do pedido"></div>
+            <div class="field"><label for="orFrom">Carregado de</label><input id="orFrom" type="date"></div>
+            <div class="field"><label for="orTo">Até</label><input id="orTo" type="date"></div>
+            <button class="btn secondary" id="orClear">Limpar filtros</button>
+          </div>
+          <div class="row" style="margin-top:14px">
+            <button class="btn gold" id="orExcel">Baixar Excel</button>
+            <button class="btn secondary" id="orTxt">Baixar bloco de notas</button>
+            <button class="btn secondary" id="orImport">Importar bloco de notas</button>
+            <input id="orFile" type="file" accept=".txt,text/plain" hidden>
+          </div>
+          <p class="muted" style="margin-bottom:0">Os arquivos saem com os pedidos dos filtros acima. Sem filtro, saem todos.</p>
+        </section>
+        <p class="or-count" id="orCount" aria-live="polite"></p>
+        <div id="orList"></div>
+        <nav class="pagination hidden" id="orPages" aria-label="Páginas dos pedidos salvos"><button class="smallbtn" id="orPrev">Anterior</button><span id="orPage"></span><button class="smallbtn" id="orNext">Próxima</button></nav>
+      </div>
+      <div id="orReview" class="hidden">
+        <section class="panel">
+          <h3>Conferir antes de salvar</h3>
+          <div class="infobox" id="imSummary"></div>
+          <div class="field im-mode"><label for="imMode">No bloco de notas, a data fica</label><select id="imMode">
+            <option value="before">Antes dos produtos</option><option value="after">Depois dos produtos</option></select>
+            <span class="field-hint">Se as datas saíram no cooperado errado, troque aqui. A separação é refeita e as correções abaixo se perdem.</span></div>
+          <label class="checkline"><input type="checkbox" id="imIssues"> Mostrar só os que precisam de conferência</label>
+          <div class="row" style="margin-top:8px"><button class="btn" id="imSave"></button><button class="btn secondary" id="imCancel">Cancelar</button></div>
+        </section>
+        <div id="imList" style="margin-top:14px"></div>
+        <nav class="pagination hidden" id="imPages" aria-label="Páginas da conferência"><button class="smallbtn" id="imPrev">Anterior</button><span id="imPage"></span><button class="smallbtn" id="imNext">Próxima</button></nav>
+      </div>
+    </div>
+  </section>
+
   <section id="adminArea" class="hidden">
     <div class="bar"><div><h2>Cadastros e usuários</h2><div class="muted">Pessoas autorizadoras, usuários com acesso e backup dos dados.</div></div></div>
 
@@ -164,6 +285,9 @@
           <option value="consulta">Somente consulta — vê e exporta</option>
           <option value="admin">Administrador — tudo, inclusive usuários</option>
         </select></div>
+        <div class="field"><label>Permissão extra</label>
+          <label class="checkline"><input type="checkbox" id="userFormLoading"> Carregamentos</label>
+          <span class="field-hint" id="userLoadingHint"></span></div>
         <div class="field"><label>&nbsp;</label><div class="row">
           <button class="btn" type="submit" id="userFormSubmit">Cadastrar usuário</button>
           <button class="btn secondary hidden" type="button" id="userFormCancel">Cancelar edição</button>
@@ -177,7 +301,7 @@
 
     <section class="panel">
       <h3>Backup</h3>
-      <p class="muted">Baixe uma cópia de todas as notas e cadastros em arquivo JSON, ou restaure uma cópia anterior.</p>
+      <p class="muted">Baixe uma cópia de todas as notas, pedidos carregados e cadastros em arquivo JSON, ou restaure uma cópia anterior.</p>
       <div class="row">
         <button class="btn secondary" id="backupBtn">Baixar backup (JSON)</button>
         <label class="btn secondary filelabel">Restaurar backup
@@ -187,7 +311,7 @@
     </section>
   </section>
 
-  <div class="footer">COAP · Cooperativa Agropecuária Primavera · Controle de Recebimentos · v2.2.2</div>
+  <div class="footer">COAP · Cooperativa Agropecuária Primavera · Controle de Recebimentos · v2.3.0</div>
 </main>
 </div>
 
@@ -206,6 +330,8 @@
 <script src="https://cdn.jsdelivr.net/npm/exceljs@4.4.0/dist/exceljs.min.js"></script>
 <script src="jspdf.umd.min.js"></script>
 <script src="https://cdn.jsdelivr.net/npm/jspdf-autotable@3.8.2/dist/jspdf.plugin.autotable.min.js"></script>
+<script src="carregamentos.js"></script>
+<script src="pedidos.js"></script>
 <script src="app.js"></script>
 </body>
 </html>
