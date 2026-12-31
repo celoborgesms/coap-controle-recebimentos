@@ -1073,3 +1073,12 @@ body{font:500 16px/1.5 Barlow,system-ui,-apple-system,"Segoe UI",Arial,sans-seri
 .fl-guide-shape{flex:0 0 132px;aspect-ratio:46/19.5;border:2px dashed #7f9a89;border-radius:4px;display:flex;align-items:center;justify-content:center;font-size:13px;font-weight:600;color:var(--muted)}
 #flImgInfo{margin:0 0 12px}
 @media(max-width:700px){.fl-guide{flex-direction:column;align-items:flex-start}}
+.fl-arts{display:grid;grid-template-columns:repeat(3,1fr);gap:8px;margin-bottom:14px}
+.fl-arts button{border:2px solid var(--line);border-radius:10px;background:#fff;color:#1e2b23;padding:4px 4px 7px;font-size:13.5px;font-weight:600;line-height:1.2}
+.fl-arts button[aria-pressed=true]{border-color:var(--green3);box-shadow:0 0 0 2px var(--green3)}
+.fl-arts img{display:block;width:100%;height:auto;margin-bottom:3px}
+#flImageBox h4{margin:18px 0 8px;font-size:15px}
+.fl-color{grid-template-columns:1fr 1fr;margin:4px 0 10px}
+.fl-print{align-items:end}
+.fl-print .field{flex:1 1 190px}
+@media(max-width:700px){.fl-arts{grid-template-columns:1fr 1fr}}

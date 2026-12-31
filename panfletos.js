@@ -1,4 +1,4 @@
-/* COAP — Panfletos para a nota fiscal (v2.5.1)
+/* COAP — Panfletos para a nota fiscal (v2.6.0)
    Cada panfleto ocupa 1/4 de folha A4. O desenho é feito uma vez, em
    600 pontos por polegada, e repetido quatro vezes no PDF: o que
    aparece na prévia é exatamente o que sai na impressora.          */
@@ -39,7 +39,7 @@ const Flyers = (() => {
     informacao: {label: "Informação", art: [["w", disc(50, 27, 7)], ["w", "M39 42h17v29h6v8H38v-8h6V50h-5z"]]},
     folha: {label: "Folha", lucide: 6, art: ["M5 19c-1-9 5-14 15-14 0 10-5 15-13 13", "M5 21c1-5 4-9 9-11"]}
   };
-  const TRANSPORT = () => ({title: "Orientação no Transporte", wheat: true,
+  const TRANSPORT = () => ({title: "Orientação no Transporte",
     items: [["comida", "Nunca misturar com alimentos", "É proibido transportar estes produtos junto a alimentos, bebidas, rações, sementes destinadas ao consumo, medicamentos ou quaisquer outros itens de uso humano ou animal."],
       ["caminhao", "Veículo adequado", "O transporte só pode ser realizado em veículos com carroceria ou baú (caminhão, carreta ou caminhonete com carroceria). É proibido transportar estes produtos em carros de passeio, no porta-malas ou na cabine de passageiros."],
       ["pessoa", "Pessoas e animais", "É proibido transportar pessoas ou animais na carroceria do veículo junto com a carga."],
@@ -50,21 +50,46 @@ const Flyers = (() => {
       ["reciclar", "Embalagens vazias", "Devem ser devolvidas ao local de recebimento indicado, conforme a legislação vigente."]]
       .map(([icon, title, text]) => ({icon, title, text, on: true})),
     notice: {on: true, title: "Aviso importante", text: "A responsabilidade civil, criminal e ambiental por quaisquer danos causados a pessoas, animais, bens ou ao meio ambiente, durante o transporte ou após a saída das dependências da COAP, é exclusiva do responsável pelo transporte, ficando a COAP isenta de responsabilidade."}});
-  const HERO = {mode: "image", img: "", fit: "contain", small: "Aos nossos cooperados", title: "Boas Festas",
+  const HERO = {mode: "image", img: "a:soja", caption: "", fit: "contain", small: "Aos nossos cooperados", title: "Boas Festas",
     text: "A COAP agradece a confiança de cada cooperado ao longo deste ano. Desejamos um período festivo de harmonia e um ano vindouro de realizações."};
+  /* Imagens prontas em assets/panfletos. A frase aparece embaixo da imagem. */
+  const ARTS = {soja: ["Soja", "Da semente ao grão, cuidado em cada viagem."],
+    milho: ["Milho", "Quem cuida da carga colhe tranquilidade."],
+    feijao: ["Feijão", "Carga bem cuidada, campo bem cuidado."],
+    colheitadeira: ["Colheitadeira", "Boa colheita começa com cuidado."],
+    aviao: ["Avião agrícola", "Na lavoura, voo certo. Na estrada, carga segura."],
+    agricultor: ["Produtor e colheitadeira", "Segurança na estrada, respeito a quem produz."]};
+  const artOf = img => img && img.startsWith("data:") ? "" : ARTS[(img || "").slice(2)] ? img.slice(2) : "soja";
+  const heroFile = img => artOf(img) ? `assets/panfletos/${artOf(img)}.jpg` : img;
+  /* mesmas regras em menos palavras, para a letra sair maior */
+  const SHORT = {comida: "Não transporte junto com alimentos, bebidas, rações, sementes para consumo, medicamentos ou outros itens de uso humano ou animal.",
+    caminhao: "Só em veículo com carroceria ou baú. Proibido em carro de passeio, no porta-malas ou na cabine de passageiros.",
+    pessoa: "Proibido levar pessoas ou animais na carroceria junto com a carga.",
+    caixas: "Embalagens íntegras, lacradas e rotuladas, na posição indicada pelo fabricante, bem amarradas e protegidas da chuva, do sol e do calor. Respeite o limite de empilhamento.",
+    documento: "Leve a nota fiscal e, quando exigido, o receituário agronômico durante todo o transporte.",
+    epi: "Use EPIs ao manusear. Não fume, não coma e não beba durante essa atividade.",
+    vazamento: "Isole a área na hora, afaste pessoas e animais, não toque no produto e não deixe chegar a rios, bueiros ou nascentes. Avise a COAP e os Bombeiros (193).",
+    reciclar: "Devolva no local de recebimento indicado, conforme a legislação."};
+  const BIG = () => { const t = TRANSPORT(); t.items.forEach(i => { i.text = SHORT[i.icon]; }); return t; };
+  const withArt = (base, art) => () => ({...base(), hero: {...HERO, img: "a:" + art, caption: ARTS[art][1]}});
   const BUILTIN = [
-    {id: "b:transporte", name: "Orientação no Transporte", make: () => ({...TRANSPORT(), hero: {...HERO}})},
-    {id: "b:festas", name: "Transporte com Boas Festas", make: () => ({...TRANSPORT(), hero: {...HERO, mode: "text"}})},
-    {id: "b:branco", name: "Em branco", make: () => ({title: "Título do panfleto", wheat: true, hero: {...HERO},
+    ...Object.keys(ARTS).map(k => ({id: k === "soja" ? "b:transporte" : "b:" + k, name: "Transporte: " + ARTS[k][0].toLowerCase(), make: withArt(TRANSPORT, k)})),
+    {id: "b:grande", name: "Transporte: letra maior, texto curto", make: withArt(BIG, "colheitadeira")},
+    {id: "b:festas", name: "Transporte: Boas Festas, só frase", make: () => ({...TRANSPORT(), hero: {...HERO, mode: "text"}})},
+    {id: "b:safra", name: "Transporte: Boa safra, só frase", make: () => ({...TRANSPORT(), hero: {...HERO, mode: "text", small: "Aos nossos cooperados", title: "Boa safra!", text: "Que o trabalho no campo renda uma ótima colheita. Conte com a COAP."}})},
+    {id: "b:branco", name: "Em branco", make: () => ({title: "Título do panfleto", hero: {...HERO},
       items: [{icon: "informacao", title: "Primeiro aviso", text: "Escreva aqui a orientação.", on: true}],
       notice: {on: false, title: "Aviso importante", text: ""}})}];
   const PHRASES = [["Boas Festas", HERO.small, HERO.title, HERO.text],
-    ["Dia do Agricultor", "28 de julho", "Feliz Dia do Agricultor", "Nosso reconhecimento a quem planta, cuida e colhe todos os dias."],
     ["Boa safra", "Aos nossos cooperados", "Boa safra!", "Que o trabalho no campo renda uma ótima colheita. Conte com a COAP."],
+    ["Soja", "Safra de soja", "Do plantio à colheita", "Cada saca começa com um bom manejo e chega longe com cuidado na estrada."],
+    ["Milho", "Safra de milho", "Milho forte, manejo certo", "Escolha, transporte e aplique com segurança. A COAP está ao seu lado."],
+    ["Feijão", "Safra de feijão", "Cuidado em cada grão", "Bom manejo na lavoura e carga segura no caminho fazem a diferença."],
+    ["Dia do Agricultor", "28 de julho", "Feliz Dia do Agricultor", "Nosso reconhecimento a quem planta, cuida e colhe todos os dias."],
     ["Agradecimento", "Obrigado", "Juntos no campo", "A COAP agradece a sua confiança e a parceria de sempre."]];
 
   let model = null, current = {id: "b:transporte", name: BUILTIN[0].name}, saved = [], ready = false, started = false;
-  let images = {}, drawTimer = 0, changed = false, options = {mono: true, cut: true};
+  let images = {}, drawTimer = 0, changed = false, options = {mono: false, cut: true, per: 4};
 
   /* ================= desenho ================= */
   const loadImage = src => images[src] || (images[src] = new Promise((ok, fail) => {
@@ -95,8 +120,7 @@ const Flyers = (() => {
     await Promise.all(["600 20px Barlow", "700 20px Barlow", '600 20px "Barlow Semi"', "500 20px Barlow"].map(f => document.fonts.load(f, "ação"))).catch(() => {});
     const look = (i, dark = .08, span = .84, gamma = .72) => i && mono ? gray(i, dark, span, gamma) : i;
     const logo = look(await loadImage("assets/logo-coap.png"), .26, .68, .92);
-    const wheat = m.wheat ? look(await loadImage("assets/panfleto-trigo.jpg").catch(() => null), .2, .74, .8) : null;
-    const hero = m.hero.mode === "image" ? look(await loadImage(m.hero.img || "assets/panfleto-colheita.jpg").catch(() => null)) : null;
+    const hero = m.hero.mode === "image" ? look(await loadImage(heroFile(m.hero.img)).catch(() => null)) : null;
     C = mono ? MONO : COLOR; // daqui para baixo nada espera: a cor não se mistura entre dois desenhos
     canvas.width = Math.round(W * k); canvas.height = Math.round(H * k);
     const pt = .3528, u = v => v * k;
@@ -124,7 +148,16 @@ const Flyers = (() => {
     const headH = HERO_H;
     ctx.drawImage(logo, u(L - .6), u(top + (headH - logoH) / 2), u(logoW), u(logoH));
     if (hero) {
-      const bw = HERO_W, bh = headH;
+      const caption = String(m.hero.caption || "").trim();
+      let cs = 7.6, cl = [];
+      if (caption) { // até duas linhas, na maior letra que couber
+        for (;; cs -= .2) { font(cs, 700, NARROW); cl = wrap(caption, HERO_W); if (cl.length < 2 || cs < 6.8) break; }
+        if (cl.length > 1) { cs = 7.4; font(cs, 700, NARROW); cl = wrap(caption, HERO_W).slice(0, 2); }
+        ctx.fillStyle = C.green; ctx.textAlign = "right";
+        cl.forEach((l, i) => put(l, R, top + headH - (cl.length - 1 - i) * cs * pt * 1.1 - .3));
+        ctx.textAlign = "left";
+      }
+      const bw = HERO_W, bh = headH - (caption ? cl.length * cs * pt * 1.1 + .7 : 0);
       if (m.hero.fit === "cover") { // preenche o espaço todo e corta a sobra por igual
         const z = Math.max(bw / hero.width, bh / hero.height), sw = bw / z, sh = bh / z;
         ctx.drawImage(hero, (hero.width - sw) / 2, (hero.height - sh) / 2, sw, sh, u(R - bw), u(top), u(bw), u(bh));
@@ -150,8 +183,6 @@ const Flyers = (() => {
       for (const l of lines) { put(l, x, y + size * pt * .85); y += size * pt * 1.2; }
       if (size < 5.6) small = true;
     }
-    // ---- trigo: atrás do quadro de aviso, as espigas altas aparecem nos cantos
-    if (wheat) { const h = W * wheat.height / wheat.width; ctx.drawImage(wheat, 0, u(H - h), u(W), u(h)); }
     // ---- título
     let y = top + headH + 1.8;
     if (m.title.trim()) {
@@ -163,7 +194,7 @@ const Flyers = (() => {
     }
     y += 2.2;
     // ---- aviso (de baixo para cima)
-    let end = bottom - (wheat ? 4.5 : 0);
+    let end = bottom;
     const n = m.notice, nx = L + 15.5, nw = R - nx - 3;
     const noticeAt = size => { font(size, 600, NARROW); const lines = wrap(n.text, nw); return {size, lines, h: Math.max(13, 5.6 + lines.length * size * pt * 1.19 + 3)}; };
     // ---- orientações: a maior letra que couber
@@ -230,12 +261,13 @@ const Flyers = (() => {
   async function buildPDFFile() {
     const canvas = document.createElement("canvas");
     await draw(canvas, model, 600 / 25.4, options.mono);
-    const doc = new window.jspdf.jsPDF({unit: "mm", format: "a4", compress: true});
+    const per = options.per, land = per === 2, w = per === 4 ? 105 : land ? 148.5 : 210, h = per === 4 ? 148.5 : land ? 210 : 297;
+    const doc = new window.jspdf.jsPDF({unit: "mm", format: "a4", orientation: land ? "landscape" : "portrait", compress: true});
     const img = canvas.toDataURL("image/jpeg", .95);
-    for (const [x, y] of [[0, 0], [W, 0], [0, H], [W, H]]) doc.addImage(img, "JPEG", x, y, W, H, "panfleto", "NONE");
-    if (options.cut) {
+    for (const [x, y] of per === 4 ? [[0, 0], [w, 0], [0, h], [w, h]] : land ? [[0, 0], [w, 0]] : [[0, 0]]) doc.addImage(img, "JPEG", x, y, w, h, "panfleto", "NONE");
+    if (options.cut && per > 1) {
       doc.setDrawColor(130); doc.setLineWidth(.15); doc.setLineDashPattern([2, 1.6], 0);
-      doc.line(W, 0, W, 2 * H); doc.line(0, H, 2 * W, H);
+      doc.line(w, 0, w, land ? h : 2 * h); if (!land) doc.line(0, h, 2 * w, h);
     }
     doc.setProperties({title: "Panfleto " + current.name});
     canvas.width = canvas.height = 1;
@@ -268,11 +300,11 @@ const Flyers = (() => {
       if (!writeLS(LS_LOCAL, all)) throw new Error("o espaço deste navegador acabou.");
     }
   }
-  const complete = m => ({...BUILTIN[2].make(), ...m, hero: {...HERO, ...(m.hero || {})}, notice: {on: false, title: "", text: "", ...(m.notice || {})},
+  const complete = m => ({...BUILTIN[BUILTIN.length - 1].make(), ...m, hero: {...HERO, ...(m.hero || {})}, notice: {on: false, title: "", text: "", ...(m.notice || {})},
     items: (Array.isArray(m.items) ? m.items : []).map(i => ({icon: "informacao", title: "", text: "", on: true, ...i}))});
   function keepDraft() {
-    if (!writeLS(LS_DRAFT + me.id, {current, model, changed, options})) // imagem grande demais para o rascunho
-      writeLS(LS_DRAFT + me.id, {current, model: {...model, hero: {...model.hero, img: ""}}, changed, options});
+    if (!writeLS(LS_DRAFT + me.id, {v: 6, current, model, changed, options})) // imagem grande demais para o rascunho
+      writeLS(LS_DRAFT + me.id, {v: 6, current, model: {...model, hero: {...model.hero, img: ""}}, changed, options});
   }
   async function choose(id) {
     try {
@@ -325,22 +357,27 @@ const Flyers = (() => {
     document.querySelectorAll("[name=flHero]").forEach(r => { r.checked = r.value === model.hero.mode; });
     $("flImageBox").classList.toggle("hidden", model.hero.mode !== "image");
     $("flTextBox").classList.toggle("hidden", model.hero.mode !== "text");
-    $("flImgReset").classList.toggle("hidden", !model.hero.img);
+    const art = artOf(model.hero.img);
+    $("flArts").innerHTML = Object.entries(ARTS).map(([k, v]) => `<button type="button" data-art="${k}" aria-pressed="${k === art}"><img src="assets/panfletos/${k}-mini.jpg" alt="" loading="lazy">${esc(v[0])}</button>`).join("");
+    $("flCaption").value = model.hero.caption || "";
+    $("flPer").value = String(options.per); showPer();
     imageAdvice();
     $("flSmall").value = model.hero.small; $("flHeroTitle").value = model.hero.title; $("flHeroText").value = model.hero.text;
-    $("flTitle").value = model.title; $("flWheat").checked = model.wheat;
+    $("flTitle").value = model.title;
     $("flNoticeOn").checked = model.notice.on; $("flNoticeTitle").value = model.notice.title; $("flNoticeText").value = model.notice.text;
     $("flNoticeBox").classList.toggle("hidden", !model.notice.on);
-    $("flGray").checked = options.mono; $("flCut").checked = options.cut;
+    document.querySelectorAll("[name=flColor]").forEach(r => { r.checked = (r.value === "pb") === options.mono; }); $("flCut").checked = options.cut;
     renderItems(); paint();
   }
+  const PER = {4: "10,5 × 14,8 cm", 2: "14,8 × 21 cm", 1: "21 × 29,7 cm"};
+  function showPer() { $("flSize").textContent = "Tamanho de cada panfleto: " + PER[options.per]; }
   /* 46 x 19,5 mm a 600 pontos por polegada pede perto de 1090 x 460 */
   function imageAdvice() {
-    const box = $("flImgInfo"), size = model.hero.size;
-    box.classList.toggle("hidden", !model.hero.img || !size);
-    $("flFitBox").classList.toggle("hidden", !model.hero.img);
+    const box = $("flImgInfo"), own = !artOf(model.hero.img), size = own && model.hero.size;
+    box.classList.toggle("hidden", !size);
+    $("flFitBox").classList.toggle("hidden", !own);
     $("flFit").value = model.hero.fit;
-    if (!model.hero.img || !size) return;
+    if (!size) return;
     const [w, h] = size, r = w / h, ideal = HERO_W / HERO_H, tips = [];
     if (w < 700 || h < 260) tips.push("Ela é pequena e pode sair borrada. Procure uma versão maior.");
     if (r < ideal * .7) tips.push("Ela é alta demais para o espaço: vai aparecer pequena. Prefira uma imagem deitada ou escolha Preencher o espaço.");
@@ -375,7 +412,7 @@ const Flyers = (() => {
     if (!file) return;
     const url = URL.createObjectURL(file);
     try {
-      const img = await loadImage(url), max = 1200, s = Math.min(1, max / Math.max(img.width, img.height));
+      const img = await loadImage(url), max = 1600, s = Math.min(1, max / Math.max(img.width, img.height));
       const c = document.createElement("canvas"); c.width = Math.round(img.width * s); c.height = Math.round(img.height * s);
       const x = c.getContext("2d"); x.fillStyle = "#fff"; x.fillRect(0, 0, c.width, c.height); x.drawImage(img, 0, 0, c.width, c.height);
       model.hero.img = c.toDataURL("image/jpeg", .87); model.hero.mode = "image"; touch();
@@ -404,16 +441,23 @@ const Flyers = (() => {
     document.querySelectorAll("[name=flHero]").forEach(r => r.onchange = () => { model.hero.mode = r.value; touch(); renderForm(); });
     $("flPick").onclick = () => $("flFile").click();
     $("flFile").onchange = e => { const f = e.target.files[0]; e.target.value = ""; pickImage(f); };
-    $("flImgReset").onclick = () => { model.hero.img = ""; model.hero.size = null; model.hero.fit = "contain"; touch(); renderForm(); };
+$("flArts").onclick = e => {
+      const b = e.target.closest("[data-art]"); if (!b) return;
+      // troca também a frase, a não ser que a pessoa tenha escrito a dela
+      const mine = model.hero.caption && !Object.values(ARTS).some(v => v[1] === model.hero.caption);
+      Object.assign(model.hero, {img: "a:" + b.dataset.art, size: null, fit: "contain"});
+      if (!mine) model.hero.caption = ARTS[b.dataset.art][1];
+      touch(); renderForm();
+    };
+    $("flPer").onchange = e => { options.per = Number(e.target.value); showPer(); keepDraft(); };
     $("flFit").onchange = e => { model.hero.fit = e.target.value; touch(); };
     $("flPhrases").innerHTML = PHRASES.map((p, i) => `<button type="button" class="smallbtn" data-p="${i}">${esc(p[0])}</button>`).join("");
     $("flPhrases").onclick = e => { const b = e.target.closest("[data-p]"); if (!b) return; const p = PHRASES[b.dataset.p]; [, model.hero.small, model.hero.title, model.hero.text] = p; touch(); renderForm(); };
     const text = (id, set) => { $(id).oninput = e => { set(e.target.value); touch(); }; };
-    text("flSmall", v => { model.hero.small = v; }); text("flHeroTitle", v => { model.hero.title = v; }); text("flHeroText", v => { model.hero.text = v; });
+    text("flCaption", v => { model.hero.caption = v; }); text("flSmall", v => { model.hero.small = v; }); text("flHeroTitle", v => { model.hero.title = v; }); text("flHeroText", v => { model.hero.text = v; });
     text("flTitle", v => { model.title = v; }); text("flNoticeTitle", v => { model.notice.title = v; }); text("flNoticeText", v => { model.notice.text = v; });
-    $("flWheat").onchange = e => { model.wheat = e.target.checked; touch(); };
     $("flNoticeOn").onchange = e => { model.notice.on = e.target.checked; touch(); $("flNoticeBox").classList.toggle("hidden", !model.notice.on); };
-    $("flGray").onchange = e => { options.mono = e.target.checked; keepDraft(); paint(); };
+    document.querySelectorAll("[name=flColor]").forEach(r => r.onchange = () => { options.mono = r.value === "pb"; keepDraft(); paint(); });
     $("flCut").onchange = e => { options.cut = e.target.checked; keepDraft(); };
     const at = e => Number(e.target.closest(".fl-item").dataset.i);
     $("flItems").oninput = e => {
@@ -438,7 +482,7 @@ const Flyers = (() => {
     if (started) { paint(); return; }
     started = true;
     const d = readLS(LS_DRAFT + me.id, null);
-    if (d && d.model && d.current) { model = complete(d.model); current = d.current; changed = !!d.changed; options = {...options, ...(d.options || {})}; }
+    if (d && d.model && d.current && d.v === 6) { model = complete(d.model); current = d.current; changed = !!d.changed; options = {...options, ...(d.options || {})}; }
     else model = complete(BUILTIN[0].make());
     bind(); renderForm();
     try { await loadList(); } catch { ready = false; }
