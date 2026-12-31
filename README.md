@@ -1,4 +1,10 @@
-# COAP — Controle de Recebimentos (v2.8.1)
+# COAP — Controle de Recebimentos (v2.9.0)
+
+Novidades da v2.9.0: "Foto do pedido" virou "Montar pedido". Importa o cadastro de
+produtos do Wemov (código e nome) e baixa a planilha de importação da separação, no
+modelo do Wemov. Todas as linhas levam o mesmo texto em PEDIDO, com todos os pedidos,
+para criar uma separação só. O cadastro fica em product_names com o código começando
+por WEMOV: e a unidade depois de um tab no nome. Nada muda no Supabase.
 
 Novidades da v2.8.1: a foto do pedido tem lista própria de produtos (não usa mais os
 das notas), que cresce sozinha ao salvar, baixar ou enviar a foto. Dá para editar em

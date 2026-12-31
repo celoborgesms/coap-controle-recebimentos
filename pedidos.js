@@ -346,10 +346,10 @@ const Orders = (() => {
         ${itemsTable(r.items)}
         ${r.note ? `<p class="muted">${esc(r.note)}</p>` : ""}
         ${r.raw ? `<details class="or-raw"><summary>Texto original do bloco de notas</summary><div class="xml-text">${esc(r.raw)}</div></details>` : ""}
-        <div class="row or-actions">${v24 ? `<button class="smallbtn primary-qa" data-edit="${i}">${r.invoice ? "Editar" : "Informar nota fiscal"}</button>` : ""}<button class="smallbtn" data-photo="${i}">Abrir na foto</button>
+        <div class="row or-actions">${v24 ? `<button class="smallbtn primary-qa" data-edit="${i}">${r.invoice ? "Editar" : "Informar nota fiscal"}</button>` : ""}<button class="smallbtn" data-photo="${i}">Abrir em Montar pedido</button>
           <button class="smallbtn" data-copy="${i}">Copiar texto</button>
           <button class="smallbtn dangertext" data-del="${i}">Excluir</button></div></details>`).join("") ||
-      `<div class="empty">${filtered ? "Nenhum pedido com esses filtros." : "Nenhum pedido salvo ainda. Ao baixar, copiar ou compartilhar uma foto, o pedido fica salvo aqui."}</div>`;
+      `<div class="empty">${filtered ? "Nenhum pedido com esses filtros." : "Nenhum pedido salvo ainda. Ao gerar a foto ou a planilha em Montar pedido, ele fica salvo aqui."}</div>`;
     const pages = Math.max(1, Math.ceil(total / PAGE));
     $("orPages").classList.toggle("hidden", pages < 2);
     $("orPage").textContent = `Página ${page} de ${pages}`;
@@ -366,7 +366,7 @@ const Orders = (() => {
   }
   function ordersWorkbook(rows) {
     if (!window.ExcelJS) throw new Error("a biblioteca do Excel não carregou. Verifique a internet.");
-    const wb = new ExcelJS.Workbook(), origin = r => r.source === "importado" ? "Bloco de notas" : "Foto do pedido";
+    const wb = new ExcelJS.Workbook(), origin = r => r.source === "importado" ? "Bloco de notas" : "Montar pedido";
     addSheet(wb, "Produtos", [{label: "Data", type: "date", width: 13}, {label: "Horário", width: 10}, {label: "Cooperado", width: 36},
       {label: "Produto", width: 54}, {label: "Quantidade", type: "qty", align: "right", width: 14}, {label: "Unidade", width: 11},
       {label: "Pedido", type: "text", width: 16}, {label: "Lote", type: "text", width: 30}, {label: "Nota fiscal", type: "text", width: 16}, {label: "Observação", width: 34}, {label: "Origem", width: 17}],
@@ -420,7 +420,7 @@ const Orders = (() => {
       if (!await confirmModal({title: "Apagar os importados", confirmText: `Sim, apagar ${n.toLocaleString("pt-BR")}`, danger: true,
         message: `Apagar <b>${plural(n, "pedido importado", "pedidos importados")}</b> do bloco de notas?` +
           (nf ? ` ${plural(nf, "deles já tem", "deles já têm")} nota fiscal informada.` : "") +
-          ` A busca e os filtros da tela não contam aqui: vão todos. Os pedidos feitos pela foto continuam. ${CLOUD ? "Um administrador pode recuperar por 30 dias, no Histórico." : "Não dá para desfazer."}`})) return;
+          ` A busca e os filtros da tela não contam aqui: vão todos. Os pedidos feitos em Montar pedido continuam. ${CLOUD ? "Um administrador pode recuperar por 30 dias, no Histórico." : "Não dá para desfazer."}`})) return;
       if (CLOUD) {
         const {data, error} = await sb.rpc("delete_imported_orders");
         if (error) throw new Error(error.message);
@@ -437,7 +437,7 @@ const Orders = (() => {
       <div class="field oe-wide"><label for="oeName">Cooperado</label><input id="oeName" value="${esc(r.cooperado)}" autocomplete="off"></div>
       <div class="field"><label for="oeDate">Data</label><input id="oeDate" type="date" value="${esc(r.load_date || "")}"></div>
       <div class="field"><label for="oeTime">Horário</label><input id="oeTime" type="time" value="${esc(r.load_time || "")}"></div>
-      <p class="muted oe-wide">Para mudar os produtos, use Abrir na foto.</p>
+      <p class="muted oe-wide">Para mudar os produtos, use Abrir em Montar pedido.</p>
       <div class="modal-actions oe-wide"><button type="button" class="btn secondary" onclick="closeModal()">Cancelar</button><button class="btn" id="oeSave">Salvar</button></div></form>`, {watch: true});
     $("oeForm").onsubmit = async e => {
       e.preventDefault();
@@ -657,7 +657,7 @@ const Orders = (() => {
   }
   Nav.addLayer({isOpen: () => !!review && area === "loading" && !$("ldOrdersView").classList.contains("hidden"), close: closeReview, dirty: () => true});
   function open() { bind(); refresh(); }
-  return {start, open, hasV24: () => v24, hasV28: () => v28, upToDate: () => v24 && v25, renameCooperado, savePhoto, markBackup, backupData, restore, checkReady, isReady: () => ready,
+  return {start, open, saveFile, hasV24: () => v24, hasV28: () => v28, upToDate: () => v24 && v25, renameCooperado, savePhoto, markBackup, backupData, restore, checkReady, isReady: () => ready,
     parseNotepad, parseItem, orderToText, decodeText};
 })();
 window.Orders = Orders;

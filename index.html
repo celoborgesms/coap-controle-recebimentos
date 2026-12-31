@@ -4,7 +4,7 @@
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover">
 <meta name="theme-color" content="#17452f">
-<title>COAP | Controle de Recebimentos v2.8.1</title>
+<title>COAP | Controle de Recebimentos v2.9.0</title>
 <link rel="icon" href="assets/icone-192.png">
 <link rel="apple-touch-icon" href="assets/icone-192.png">
 <link rel="manifest" href="manifest.webmanifest">
@@ -149,10 +149,10 @@ try{var t=localStorage.getItem("coap_tema_v1")||"auto";document.documentElement.
   </section>
 
   <section id="loadingArea" class="hidden">
-    <div class="bar"><div><h2>Carregamentos</h2><div class="muted">Lotes para o WhatsApp, foto do pedido e histórico do que já foi carregado.</div></div></div>
+    <div class="bar"><div><h2>Carregamentos</h2><div class="muted">Lotes para o WhatsApp, pedido do cooperado em foto ou planilha do Wemov e o que já foi carregado.</div></div></div>
     <div class="quick-chips ld-views" role="group" aria-label="O que você quer fazer">
       <button class="qchip active" data-ldview="lots">Lotes para o WhatsApp</button>
-      <button class="qchip" data-ldview="photo">Foto do pedido</button>
+      <button class="qchip" data-ldview="photo">Montar pedido</button>
       <button class="qchip" data-ldview="orders">Pedidos salvos</button>
     </div>
 
@@ -189,7 +189,7 @@ try{var t=localStorage.getItem("coap_tema_v1")||"auto";document.documentElement.
             <div class="panel-head"><h3>Produtos da planilha</h3><button class="btn secondary small" id="ldAZ">Ordem A–Z</button></div>
             <p class="muted">Corrigiu um nome aqui? Ele fica salvo para as próximas planilhas. Mudar esta lista refaz o texto.</p>
             <div id="ldProducts"></div>
-            <button class="btn secondary" id="ldToPhoto" style="margin-top:12px">Usar na foto do pedido</button>
+            <button class="btn secondary" id="ldToPhoto" style="margin-top:12px">Usar em Montar pedido</button>
           </section>
         </div>
       </div>
@@ -225,6 +225,7 @@ try{var t=localStorage.getItem("coap_tema_v1")||"auto";document.documentElement.
           <button class="btn" id="phDownload">Baixar JPG</button>
           <button class="btn secondary" id="phCopy">Copiar foto</button>
           <button class="btn secondary" id="phSaveOnly">Salvar sem foto</button></div>
+        <button class="btn gold ph-wemov" id="phWemov">Baixar planilha do Wemov</button>
         <p class="muted">O texto do pedido fica em Pedidos salvos. A imagem não é guardada.</p>
       </section>
     </div>
@@ -392,7 +393,7 @@ try{var t=localStorage.getItem("coap_tema_v1")||"auto";document.documentElement.
     </section>
   </section>
 
-  <div class="footer">Cooperativa Agropecuária Primavera. Versão 2.8.1</div>
+  <div class="footer">Cooperativa Agropecuária Primavera. Versão 2.9.0</div>
 </main>
 </div>
 
