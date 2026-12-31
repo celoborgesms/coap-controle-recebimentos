@@ -4,7 +4,7 @@
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover">
 <meta name="theme-color" content="#17452f">
-<title>COAP | Controle de Recebimentos v2.9.0</title>
+<title>COAP | Controle de Recebimentos v2.9.1</title>
 <link rel="icon" href="assets/icone-192.png">
 <link rel="apple-touch-icon" href="assets/icone-192.png">
 <link rel="manifest" href="manifest.webmanifest">
@@ -43,7 +43,7 @@ try{var t=localStorage.getItem("coap_tema_v1")||"auto";document.documentElement.
     <button class="tab" data-area="particular"><svg class="ic" viewBox="0 0 24 24" aria-hidden="true"><circle cx="12" cy="8" r="4"/><path d="M4 21c1.5-4 4.5-6 8-6s6.5 2 8 6"/></svg><span class="tab-full">Compras particulares</span><span class="tab-short">Particulares</span></button>
     <button class="tab hidden" data-area="loading" id="loadingTab"><svg class="ic" viewBox="0 0 24 24" aria-hidden="true"><path d="M2 6h12v11H2ZM14 10h4l4 4v3h-8Z"/><circle cx="7" cy="18.5" r="2"/><circle cx="17.5" cy="18.5" r="2"/></svg><span class="tab-full">Carregamentos</span><span class="tab-short">Cargas</span></button>
     <button class="tab hidden" data-area="flyers"><svg class="ic" viewBox="0 0 24 24" aria-hidden="true"><path d="M5 3h14v18H5zM8.500 7h7M8.500 10.500h7M8.500 17h3.500"/><path d="M8.500 13.500h7"/></svg><span class="tab-full">Panfletos</span><span class="tab-short">Panfletos</span></button>
-    <button class="tab" data-area="admin" id="adminTab"><svg class="ic" viewBox="0 0 24 24" aria-hidden="true"><circle cx="12" cy="12" r="3.2"/><path d="M12 2.8v3M12 18.2v3M2.8 12h3M18.2 12h3M5.5 5.5l2.1 2.1M16.4 16.4l2.1 2.1M18.5 5.5l-2.1 2.1M7.6 16.4l-2.1 2.1"/></svg><span class="tab-full">Cadastros e usuários</span><span class="tab-short">Cadastros</span></button>
+    <button class="tab" data-area="admin" id="adminTab"><svg class="ic" viewBox="0 0 24 24" aria-hidden="true"><circle cx="12" cy="12" r="3.2"/><path d="M12 2.8v3M12 18.2v3M2.8 12h3M18.2 12h3M5.5 5.5l2.1 2.1M16.4 16.4l2.1 2.1M18.5 5.5l-2.1 2.1M7.6 16.4l-2.1 2.1"/></svg><span class="tab-full">Administração</span><span class="tab-short">Admin</span></button>
   </nav>
   <div class="userbox">
     <div id="sideTheme" class="side-theme"></div>
@@ -149,10 +149,10 @@ try{var t=localStorage.getItem("coap_tema_v1")||"auto";document.documentElement.
   </section>
 
   <section id="loadingArea" class="hidden">
-    <div class="bar"><div><h2>Carregamentos</h2><div class="muted">Lotes para o WhatsApp, pedido do cooperado em foto ou planilha do Wemov e o que já foi carregado.</div></div></div>
+    <div class="bar"><div><h2>Carregamentos</h2><div class="muted">Monte o pedido e importe no Wemov. Depois da reserva, envie os lotes no WhatsApp.</div></div></div>
     <div class="quick-chips ld-views" role="group" aria-label="O que você quer fazer">
-      <button class="qchip active" data-ldview="lots">Lotes para o WhatsApp</button>
-      <button class="qchip" data-ldview="photo">Montar pedido</button>
+      <button class="qchip active" data-ldview="photo">Montar pedido</button>
+      <button class="qchip" data-ldview="lots">Lotes para o WhatsApp</button>
       <button class="qchip" data-ldview="orders">Pedidos salvos</button>
     </div>
 
@@ -328,7 +328,7 @@ try{var t=localStorage.getItem("coap_tema_v1")||"auto";document.documentElement.
   </section>
 
   <section id="adminArea" class="hidden">
-    <div class="bar"><div><h2>Cadastros e usuários</h2><div class="muted">Acessos, autorizadores, backup e histórico.</div></div></div>
+    <div class="bar"><div><h2>Administração</h2><div class="muted">Usuários, autorizadores, backup e histórico.</div></div></div>
 
     <section class="panel" id="usersPanel">
       <h3>Usuários com acesso ao sistema</h3>
@@ -393,7 +393,7 @@ try{var t=localStorage.getItem("coap_tema_v1")||"auto";document.documentElement.
     </section>
   </section>
 
-  <div class="footer">Cooperativa Agropecuária Primavera. Versão 2.9.0</div>
+  <div class="footer">Cooperativa Agropecuária Primavera. Versão 2.9.1</div>
 </main>
 </div>
 
