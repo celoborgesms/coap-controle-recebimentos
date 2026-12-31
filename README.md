@@ -1,4 +1,13 @@
-# COAP — Controle de Recebimentos (v2.6.0)
+# COAP — Controle de Recebimentos (v2.7.0)
+
+Novidades da v2.7.0 (panfletos): as fotos viraram gravuras a traço, com versão
+colorida e versão em preto puro para impressora preto e branco. Entraram algodão e
+pragas da soja; saíram a colheitadeira e o produtor. Nada muda no Supabase.
+Origem das gravuras: soja, milho e feijão, imagens geradas por IA no Canva. As demais
+partem de imagens de uso livre do Wikimedia Commons: lagarta-da-soja (USGS, domínio
+público), percevejo-verde (Nezara viridula, 13121625294, CC0), algodão (Mature Cotton
+Boll, CC0, com folhas da prancha 84 Gossypium barbadense, de 1818) e avião agrícola
+(William M. Ciesla, USDA Forest Service, domínio público).
 
 Novidades da v2.6.0 (panfletos): seis imagens realistas prontas com frase, modelos
 novos (incluindo letra maior com texto curto), 4, 2 ou 1 panfleto por folha e escolha
