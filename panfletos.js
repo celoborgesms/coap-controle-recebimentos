@@ -58,10 +58,15 @@ const Flyers = (() => {
     milho: ["Milho", "Quem cuida da carga colhe tranquilidade."],
     algodao: ["Algodão", "Do campo à estrada, cuidado em cada carga."],
     feijao: ["Feijão", "Carga bem cuidada, campo bem cuidado."],
-    aviao: ["Avião agrícola", "Na lavoura, voo certo. Na estrada, carga segura."]};
+    aviao: ["Avião agrícola", "Na lavoura, voo certo. Na estrada, carga segura."],
+    trator: ["Plantio", "O cuidado começa antes da primeira semente.", true],
+    silos: ["Silos", "Da lavoura ao armazém, cada etapa conta.", true],
+    caminhao: ["Caminhão", "Boa viagem e bom retorno ao campo!", true]};
+  // As novas artes usam o mesmo arquivo na galeria e na impressão.
+  const sharedArt = key => ARTS[key]?.[2];
   const artOf = img => img && img.startsWith("data:") ? "" : ARTS[(img || "").slice(2)] ? img.slice(2) : "soja";
   /* cada gravura tem a versão colorida e a de traço preto puro, feita para impressora preto e branco */
-  const heroFile = (img, mono) => artOf(img) ? `assets/panfletos/${artOf(img)}${mono ? "-pb.png" : ".jpg"}` : img;
+  const heroFile = (img, mono) => artOf(img) ? `assets/panfletos/${artOf(img)}${mono && !sharedArt(artOf(img)) ? "-pb.png" : ".jpg"}` : img;
   /* mesmas regras em menos palavras, para a letra sair maior */
   const SHORT = {comida: "Não transporte junto com alimentos, bebidas, rações, sementes para consumo, medicamentos ou outros itens de uso humano ou animal.",
     caminhao: "Só em veículo com carroceria ou baú. Proibido em carro de passeio, no porta-malas ou na cabine de passageiros.",
@@ -123,7 +128,7 @@ const Flyers = (() => {
     await Promise.all(["600 20px Barlow", "700 20px Barlow", '600 20px "Barlow Semi"', "500 20px Barlow"].map(f => document.fonts.load(f, "ação"))).catch(() => {});
     const look = (i, dark = .08, span = .84, gamma = .72) => i && mono ? gray(i, dark, span, gamma) : i;
     const logo = look(await loadImage("assets/logo-coap.png"), .26, .68, .92);
-    const hero = m.hero.mode === "image" ? await loadImage(heroFile(m.hero.img, mono)).then(i => artOf(m.hero.img) ? i : look(i)).catch(() => null) : null;
+    const hero = m.hero.mode === "image" ? await loadImage(heroFile(m.hero.img, mono)).then(i => artOf(m.hero.img) && !sharedArt(artOf(m.hero.img)) ? i : look(i)) : null;
     C = mono ? MONO : COLOR; // daqui para baixo nada espera: a cor não se mistura entre dois desenhos
     canvas.width = Math.round(W * k); canvas.height = Math.round(H * k);
     const pt = .3528, u = v => v * k;
@@ -261,9 +266,15 @@ const Flyers = (() => {
     }
     ctx.restore();
   }
+  function outputName() {
+    if (!current.id.startsWith("b:") || current.id === "b:branco") return current.name;
+    const art = model.hero.mode === "image" && artOf(model.hero.img);
+    return art ? "Transporte: " + ARTS[art][0] : model.title;
+  }
   async function buildPDFFile() {
     const canvas = document.createElement("canvas");
-    await draw(canvas, model, 600 / 25.4, options.mono);
+    const result = await draw(canvas, model, 600 / 25.4, options.mono);
+    if (result.over) throw new Error("O texto não cabe na folha. Encurte uma orientação antes de imprimir.");
     const per = options.per, land = per === 2, w = per === 4 ? 105 : land ? 148.5 : 210, h = per === 4 ? 148.5 : land ? 210 : 297;
     const doc = new window.jspdf.jsPDF({unit: "mm", format: "a4", orientation: land ? "landscape" : "portrait", compress: true});
     const img = canvas.toDataURL("image/jpeg", .95);
@@ -272,11 +283,11 @@ const Flyers = (() => {
       doc.setDrawColor(130); doc.setLineWidth(.15); doc.setLineDashPattern([2, 1.6], 0);
       doc.line(w, 0, w, land ? h : 2 * h); if (!land) doc.line(0, h, 2 * w, h);
     }
-    doc.setProperties({title: "Panfleto " + current.name});
+    doc.setProperties({title: "Panfleto " + outputName()});
     canvas.width = canvas.height = 1;
     return doc;
   }
-  const fileName = () => "Panfleto-" + current.name.normalize("NFD").replace(/[\u0300-\u036f]/g, "").replace(/[^\w]+/g, "-").replace(/^-|-$/g, "") + ".pdf";
+  const fileName = () => "Panfleto-" + outputName().normalize("NFD").replace(/[\u0300-\u036f]/g, "").replace(/[^\w]+/g, "-").replace(/^-|-$/g, "") + ".pdf";
 
   /* ================= modelos salvos ================= */
   const readLS = (k, d) => { try { return JSON.parse(localStorage.getItem(k)) || d; } catch { return d; } };
@@ -361,7 +372,7 @@ const Flyers = (() => {
     $("flImageBox").classList.toggle("hidden", model.hero.mode !== "image");
     $("flTextBox").classList.toggle("hidden", model.hero.mode !== "text");
     const art = artOf(model.hero.img);
-    $("flArts").innerHTML = Object.entries(ARTS).map(([k, v]) => `<button type="button" data-art="${k}" aria-pressed="${k === art}"><img src="assets/panfletos/${k}-mini.jpg" alt="" loading="lazy">${esc(v[0])}</button>`).join("");
+    $("flArts").innerHTML = Object.entries(ARTS).map(([k, v]) => `<button type="button" data-art="${k}" aria-pressed="${k === art}"><img src="assets/panfletos/${k}${sharedArt(k) ? "" : "-mini"}.jpg" alt="" loading="lazy">${esc(v[0])}</button>`).join("");
     $("flCaption").value = model.hero.caption || "";
     $("flPer").value = String(options.per); showPer();
     imageAdvice();
@@ -372,7 +383,7 @@ const Flyers = (() => {
     document.querySelectorAll("[name=flColor]").forEach(r => { r.checked = (r.value === "pb") === options.mono; }); $("flCut").checked = options.cut;
     renderItems(); paint();
   }
-  const PER = {4: "10,5 × 14,8 cm", 2: "14,8 × 21 cm", 1: "21 × 29,7 cm"};
+  const PER = {4: "10,5 × 14,85 cm", 2: "14,85 × 21 cm", 1: "21 × 29,7 cm"};
   function showPer() { $("flSize").textContent = "Tamanho de cada panfleto: " + PER[options.per]; }
   /* 46 x 19,5 mm a 600 pontos por polegada pede perto de 1090 x 460 */
   function imageAdvice() {
@@ -400,15 +411,23 @@ const Flyers = (() => {
           <button type="button" class="smallbtn dangertext" data-a="del">Excluir</button></div></div></details>`).join("");
   }
   function touch() { changed = true; keepDraft(); renderModels(); paint(); }
+  let revision = 0;
   function paint() {
+    const frame = ++revision;
     clearTimeout(drawTimer);
     drawTimer = setTimeout(async () => {
       try {
-        const r = await draw($("flCanvas"), model, 9, options.mono);
+        const buffer = document.createElement("canvas");
+        const r = await draw(buffer, model, 9, options.mono);
+        if (frame !== revision) return;
+        const canvas = $("flCanvas");
+        canvas.width = buffer.width;
+        canvas.height = buffer.height;
+        canvas.getContext("2d").drawImage(buffer, 0, 0);
         $("flWarn").classList.toggle("hidden", !r.small);
         $("flWarn").textContent = r.over ? "Tem texto demais: parte dele não cabe na folha. Encurte algum texto ou desmarque uma orientação."
           : "A letra ficou pequena para caber tudo. Encurte algum texto ou desmarque uma orientação para ela crescer.";
-      } catch (e) { toast("Não consegui desenhar a prévia: " + e.message, true); }
+      } catch (e) { if (frame === revision) toast("Não consegui desenhar a prévia: " + e.message, true); }
     }, 120);
   }
   async function pickImage(file) {
@@ -435,6 +454,19 @@ const Flyers = (() => {
     finally { btn.disabled = false; btn.textContent = label; }
   }
   function bind() {
+    const nav = document.querySelector(".fl-nav");
+    const positions = {};
+    nav.querySelectorAll("button").forEach(btn => btn.onclick = () => {
+      const old = nav.querySelector('[aria-pressed="true"]');
+      if (old === btn) return;
+      const start = window.scrollY;
+      positions[old.getAttribute("aria-controls")] = start;
+      old.setAttribute("aria-pressed", "false");
+      btn.setAttribute("aria-pressed", "true");
+      const target = btn.getAttribute("aria-controls");
+      $("flyersArea").classList.toggle("previewing", target === "flPreview");
+      window.scrollTo(0, positions[target] ?? Math.max(0, $("flyersArea").getBoundingClientRect().top + window.scrollY - document.querySelector(".top").offsetHeight));
+    });
     $("flModel").onchange = async e => {
       const id = e.target.value;
       if (changed && !await confirmModal({title: "Trocar de modelo", message: "As alterações que não foram salvas vão se perder.", confirmText: "Trocar"})) { $("flModel").value = current.id; return; }

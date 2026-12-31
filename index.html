@@ -4,7 +4,7 @@
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover">
 <meta name="theme-color" content="#17452f">
-<title>COAP | Controle de Recebimentos v2.9.1</title>
+<title>COAP | Controle de Recebimentos v2.10.0</title>
 <link rel="icon" href="assets/icone-192.png">
 <link rel="apple-touch-icon" href="assets/icone-192.png">
 <link rel="manifest" href="manifest.webmanifest">
@@ -21,10 +21,10 @@ try{var t=localStorage.getItem("coap_tema_v1")||"auto";document.documentElement.
     <h1>Controle de Recebimentos</h1>
     <p class="muted">Entre com seu e-mail e senha para acessar as notas fiscais.</p>
     <form id="loginForm">
-      <div class="field"><label>E-mail</label><input id="loginEmail" type="email" autocomplete="username" required placeholder="seu@email.com"></div>
-      <div class="field"><label>Senha</label><input id="loginPassword" type="password" autocomplete="current-password" required placeholder="Sua senha"></div>
+      <div class="field"><label for="loginEmail">E-mail</label><input id="loginEmail" type="email" autocomplete="username" required placeholder="seu@email.com"></div>
+      <div class="field"><label for="loginPassword">Senha</label><div class="password-box"><input id="loginPassword" type="password" autocomplete="current-password" required placeholder="Sua senha"><button type="button" id="showPassword" aria-controls="loginPassword">Mostrar</button></div></div>
       <button class="btn big" type="submit" id="loginBtn">Entrar</button>
-      <p class="login-error hidden" id="loginError"></p>
+      <p class="login-error hidden" role="alert" id="loginError"></p>
     </form>
     <p class="muted small" id="loginMode"></p>
   </div>
@@ -39,8 +39,8 @@ try{var t=localStorage.getItem("coap_tema_v1")||"auto";document.documentElement.
     <h1>Controle de Recebimentos</h1>
   </div>
   <nav class="tabs" id="mainTabs" aria-label="Áreas do sistema">
-    <button class="tab active" data-area="cooperativa"><svg class="ic" viewBox="0 0 24 24" aria-hidden="true"><path d="M4 21V5a2 2 0 0 1 2-2h8a2 2 0 0 1 2 2v16M2 21h20M8 7h2m-2 4h2m-2 4h2m4-8h0m0 4h0m0 4h0"/></svg><span class="tab-full">Notas da cooperativa</span><span class="tab-short">Cooperativa</span></button>
-    <button class="tab" data-area="particular"><svg class="ic" viewBox="0 0 24 24" aria-hidden="true"><circle cx="12" cy="8" r="4"/><path d="M4 21c1.5-4 4.5-6 8-6s6.5 2 8 6"/></svg><span class="tab-full">Compras particulares</span><span class="tab-short">Particulares</span></button>
+    <button class="tab active" data-area="cooperativa"><svg class="ic" viewBox="0 0 24 24" aria-hidden="true"><path d="M4 21V5a2 2 0 0 1 2-2h8a2 2 0 0 1 2 2v16M2 21h20M8 7h2m-2 4h2m-2 4h2m4-8h0m0 4h0m0 4h0"/></svg><span class="tab-full">Notas da cooperativa</span><span class="tab-short">Cooperativa</span><span class="tab-tiny" aria-label="Cooperativa">Coop.</span></button>
+    <button class="tab" data-area="particular"><svg class="ic" viewBox="0 0 24 24" aria-hidden="true"><circle cx="12" cy="8" r="4"/><path d="M4 21c1.5-4 4.5-6 8-6s6.5 2 8 6"/></svg><span class="tab-full">Compras particulares</span><span class="tab-short">Particulares</span><span class="tab-tiny" aria-label="Particulares">Partic.</span></button>
     <button class="tab hidden" data-area="loading" id="loadingTab"><svg class="ic" viewBox="0 0 24 24" aria-hidden="true"><path d="M2 6h12v11H2ZM14 10h4l4 4v3h-8Z"/><circle cx="7" cy="18.5" r="2"/><circle cx="17.5" cy="18.5" r="2"/></svg><span class="tab-full">Carregamentos</span><span class="tab-short">Cargas</span></button>
     <button class="tab hidden" data-area="flyers"><svg class="ic" viewBox="0 0 24 24" aria-hidden="true"><path d="M5 3h14v18H5zM8.500 7h7M8.500 10.500h7M8.500 17h3.500"/><path d="M8.500 13.500h7"/></svg><span class="tab-full">Panfletos</span><span class="tab-short">Panfletos</span></button>
     <button class="tab" data-area="admin" id="adminTab"><svg class="ic" viewBox="0 0 24 24" aria-hidden="true"><circle cx="12" cy="12" r="3.2"/><path d="M12 2.8v3M12 18.2v3M2.8 12h3M18.2 12h3M5.5 5.5l2.1 2.1M16.4 16.4l2.1 2.1M18.5 5.5l-2.1 2.1M7.6 16.4l-2.1 2.1"/></svg><span class="tab-full">Administração</span><span class="tab-short">Admin</span></button>
@@ -88,31 +88,31 @@ try{var t=localStorage.getItem("coap_tema_v1")||"auto";document.documentElement.
         <div class="field search-field">
           <div class="search-box">
             <svg class="ic" viewBox="0 0 24 24" aria-hidden="true"><circle cx="11" cy="11" r="7"/><path d="m20 20-3.8-3.8"/></svg>
-            <input id="q" type="search" aria-label="Buscar" placeholder="Buscar por NF, empresa, CNPJ, produto, lote, chave ou nº do pedido">
+            <input id="q" type="search" enterkeyhint="search" aria-label="Buscar" aria-describedby="searchHint" placeholder="Buscar NF, produto, lote…"><small id="searchHint" class="muted">Busque por NF, empresa, CNPJ, produto, lote, chave ou nº do pedido.</small>
           </div>
         </div>
         <button class="btn secondary" id="toggleFilters" aria-expanded="false" aria-controls="filtersBody">
           <svg class="ic" viewBox="0 0 24 24" aria-hidden="true"><path d="M4 6h16M7 12h10M10 18h4"/></svg>
-          Mais filtros <span class="filter-badge hidden" id="filterBadge">0</span>
+          <span id="filtersLabel">Mais filtros</span> <span class="filter-badge hidden" id="filterBadge">0</span>
         </button>
       </div>
       <div class="quick-chips" id="quickChips" role="group" aria-label="Atalhos de categoria"></div>
       <div id="filtersBody" class="filters-body">
       <div class="panel-head filters-head"><h3>Filtros e ordem</h3><button class="btn secondary small" id="clearFilters">Limpar filtros</button></div>
       <div class="filters">
-        <div class="field"><label>Fornecedor</label><input id="supplierFilter" placeholder="Nome do fornecedor"></div>
-        <div class="field"><label>Destinatário / Cooperado</label><input id="memberFilter" placeholder="Nome"></div>
-        <div class="field"><label>Produto</label><input id="productFilter" placeholder="Nome do produto"></div>
-        <div class="field"><label>Pedido</label><select id="orderFilter">
+        <div class="field"><label for="supplierFilter">Fornecedor</label><input id="supplierFilter" placeholder="Nome do fornecedor"></div>
+        <div class="field"><label for="memberFilter">Destinatário / Cooperado</label><input id="memberFilter" placeholder="Nome"></div>
+        <div class="field"><label for="productFilter">Produto</label><input id="productFilter" placeholder="Nome do produto"></div>
+        <div class="field"><label for="orderFilter">Pedido</label><select id="orderFilter">
           <option value="">Todos</option><option value="completo">Pedido completo</option>
           <option value="parcial">Pedido parcial</option><option value="sem">Sem pedido</option>
         </select></div>
-        <div class="field"><label>Nº do pedido</label><input id="orderNumberFilter" placeholder="Ex.: 12345"></div>
-        <div class="field"><label>Situação</label><select id="statusFilter">
+        <div class="field"><label for="orderNumberFilter">Nº do pedido</label><input id="orderNumberFilter" placeholder="Ex.: 12345"></div>
+        <div class="field"><label for="statusFilter">Situação</label><select id="statusFilter">
           <option value="">Todas</option><option>Aguardando recebimento</option><option>Recebimento parcial</option>
           <option>Recebimento completo</option><option>Com divergência</option><option>Cancelado</option>
         </select></div>
-        <div class="field"><label>Etapa do fluxo</label><select id="stageFilter">
+        <div class="field"><label for="stageFilter">Etapa do fluxo</label><select id="stageFilter">
           <option value="">Todas as etapas</option>
           <option value="aguardando-autorizacao">Sem pedido — aguardando autorização</option>
           <option value="pronta-descarga">Pronta p/ liberar descarga</option>
@@ -122,23 +122,26 @@ try{var t=localStorage.getItem("coap_tema_v1")||"auto";document.documentElement.
           <option value="divergencia">Com divergência</option>
           <option value="cancelado">Cancelado</option>
         </select></div>
-        <div class="field"><label>Autorizado por</label><input id="authorizedFilter" placeholder="Nome"></div>
-        <div class="field"><label>Emissão de</label><input id="from" type="date"></div>
-        <div class="field"><label>Emissão até</label><input id="to" type="date"></div>
-        <div class="field"><label>Ordenar por</label><select id="sortBy">
+        <div class="field"><label for="authorizedFilter">Autorizado por</label><input id="authorizedFilter" placeholder="Nome"></div>
+        <div class="field"><label for="from">Emissão de</label><input id="from" type="date"></div>
+        <div class="field"><label for="to">Emissão até</label><input id="to" type="date"></div>
+        <div class="field"><label for="sortBy">Ordenar por</label><select id="sortBy">
           <option value="issued">Data de emissão</option><option value="nf">Número da NF</option>
           <option value="supplier">Fornecedor</option><option value="recipient">Destinatário / Cooperado</option>
           <option value="product">Produto</option><option value="expiry">Validade mais próxima</option>
           <option value="receivedDate">Data de recebimento</option><option value="orderNumber">Nº do pedido</option>
           <option value="totalValue">Valor da nota</option>
         </select></div>
-        <div class="field"><label>Direção</label><select id="sortDir">
+        <div class="field"><label for="sortDir">Direção</label><select id="sortDir">
           <option value="desc">Mais recentes / maiores primeiro</option>
           <option value="asc">Mais antigos / menores primeiro</option>
         </select></div>
       </div>
       </div>
-      <div class="row filters-foot"><span class="muted" id="resultCount"></span></div>
+      <div id="appliedFilters" role="group" aria-label="Filtros aplicados"></div>
+      <div class="row filters-foot"><span class="muted" role="status" id="resultCount"></span>
+        <button class="smallbtn hidden" id="resetSearch">Limpar busca e filtros</button>
+      </div>
     </section>
 
     <section class="notes-section">
@@ -272,8 +275,12 @@ try{var t=localStorage.getItem("coap_tema_v1")||"auto";document.documentElement.
 
   <section id="flyersArea" class="hidden">
     <div class="bar"><div><h2>Panfletos</h2><div class="muted">Para grampear na nota fiscal. Escolha um modelo pronto, mude o que quiser e baixe o PDF.</div></div></div>
+    <div class="fl-nav" role="group" aria-label="Panfleto">
+      <button type="button" aria-pressed="true" aria-controls="flEditor">Editar</button>
+      <button type="button" aria-pressed="false" aria-controls="flPreview">Prévia e PDF</button>
+    </div>
     <div class="fl-cols">
-      <div class="fl-edit">
+      <div class="fl-edit" id="flEditor">
         <section class="panel">
           <div class="field"><label for="flModel">Panfleto</label><select id="flModel"></select></div>
           <div class="row fl-model-actions"><button class="btn secondary" id="flSave">Salvar</button>
@@ -282,7 +289,7 @@ try{var t=localStorage.getItem("coap_tema_v1")||"auto";document.documentElement.
           <p class="muted" id="flState" aria-live="polite"></p>
         </section>
         <section class="panel">
-          <h3>Ao lado da logo</h3>
+          <h3>Cabeçalho do panfleto</h3>
           <div class="fl-choice" role="radiogroup" aria-label="O que aparece ao lado da logo">
             <label><input type="radio" name="flHero" value="image"><span>Imagem</span></label>
             <label><input type="radio" name="flHero" value="text"><span>Frase</span></label>
@@ -314,7 +321,7 @@ try{var t=localStorage.getItem("coap_tema_v1")||"auto";document.documentElement.
             <div class="field"><label for="flNoticeText">Texto</label><textarea id="flNoticeText" rows="5"></textarea></div></div>
         </section>
       </div>
-      <section class="panel fl-preview">
+      <section class="panel fl-preview" id="flPreview">
         <h3 id="flSize"></h3>
         <div class="fl-choice fl-color" role="radiogroup" aria-label="Cor da impressão"><label><input type="radio" name="flColor" value="cor"><span>Colorido</span></label><label><input type="radio" name="flColor" value="pb"><span>Preto e branco</span></label></div>
         <canvas id="flCanvas" role="img" aria-label="Prévia do panfleto"></canvas>
@@ -336,10 +343,10 @@ try{var t=localStorage.getItem("coap_tema_v1")||"auto";document.documentElement.
       <details class="form-box" id="userFormBox"><summary id="userFormTitle">Cadastrar novo usuário</summary>
       <form id="userForm" class="formgrid">
         <input type="hidden" id="userEditId">
-        <div class="field"><label>Nome</label><input id="userFormName" required placeholder="Nome da pessoa"></div>
-        <div class="field"><label>E-mail (login)</label><input id="userFormEmail" type="email" required placeholder="pessoa@email.com"></div>
+        <div class="field"><label for="userFormName">Nome</label><input id="userFormName" required placeholder="Nome da pessoa"></div>
+        <div class="field"><label for="userFormEmail">E-mail (login)</label><input id="userFormEmail" type="email" required placeholder="pessoa@email.com"></div>
         <div class="field"><label id="userPasswordLabel">Senha inicial</label><input id="userFormPassword" type="text" placeholder="Senha que a pessoa usará"></div>
-        <div class="field"><label>O que pode fazer nas notas</label><select id="userFormRole">
+        <div class="field"><label for="userFormRole">O que pode fazer nas notas</label><select id="userFormRole">
           <option value="operador">Operador — importa, edita e exporta</option>
           <option value="consulta">Somente consulta — vê e exporta</option>
           <option value="admin">Administrador — tudo, inclusive usuários</option>
@@ -365,7 +372,7 @@ try{var t=localStorage.getItem("coap_tema_v1")||"auto";document.documentElement.
       <h3>Pessoas que podem autorizar o recebimento</h3>
       <p class="muted">Esses nomes aparecem para seleção ao importar ou editar uma nota. Você pode excluir um nome a qualquer momento.</p>
       <div class="row">
-        <div class="field" style="min-width:240px;flex:1"><label>Novo nome</label><input id="newAuthorized" placeholder="Nome de quem pode autorizar"></div>
+        <div class="field" style="min-width:240px;flex:1"><label for="newAuthorized">Novo nome</label><input id="newAuthorized" placeholder="Nome de quem pode autorizar"></div>
         <button class="btn" id="addAuthorized">Salvar nome</button>
       </div>
       <div id="authorizedChips" class="chips"></div>
@@ -393,7 +400,7 @@ try{var t=localStorage.getItem("coap_tema_v1")||"auto";document.documentElement.
     </section>
   </section>
 
-  <div class="footer">Cooperativa Agropecuária Primavera. Versão 2.9.1</div>
+  <div class="footer">Cooperativa Agropecuária Primavera. Versão 2.10.0</div>
 </main>
 </div>
 

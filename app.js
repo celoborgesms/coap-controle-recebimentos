@@ -1,4 +1,4 @@
-/* COAP — Controle de Recebimentos v2.9.1
+/* COAP — Controle de Recebimentos v2.10.0
    - Abas liberadas por pessoa, modo escuro e botão Voltar (navegacao.js),
      panfletos (panfletos.js), histórico também de alterações
    - v2.4.0:
@@ -614,6 +614,12 @@ async function enterApp(user) {
     startNotificationPolling();
   }
 }
+function revealPassword(show) {
+  $("loginPassword").type = show ? "text" : "password";
+  $("showPassword").textContent = show ? "Ocultar" : "Mostrar";
+}
+$("showPassword").onclick = () => revealPassword($("loginPassword").type === "password");
+$("loginForm").addEventListener("submit", () => revealPassword(false));
 $("loginForm").onsubmit = async e => {
   e.preventDefault();
   $("loginError").classList.add("hidden");
@@ -1192,8 +1198,13 @@ function filteredNotes() {
     auth = foldText(fval("authorizedFilter")), st = fval("statusFilter"),
     ord = fval("orderFilter"), ordNum = fval("orderNumberFilter").toLowerCase(),
     from = fval("from"), to = fval("to");
+  // Reconhece documentos com ou sem máscara e chaves coladas em blocos.
+  const digits = q.replace(/[.\s/-]/g, "");
+  const fiscal = /^\d{4,44}$/.test(digits);
   const list = notes.filter(n => n.area === area).filter(n =>
-    (!q || noteSearchText(n).includes(q)) &&
+    (!q || noteSearchText(n).includes(q) || (fiscal &&
+      [n.supplierDoc, n.recipientDoc, n.key].some(value =>
+        String(value || "").replace(/\D/g, "").includes(digits)))) &&
     (!sup || foldText(n.supplier).includes(sup)) &&
     (!mem || foldText(n.recipient).includes(mem)) &&
     (!prod || (n.items || []).some(i => foldText(i.product).includes(prod))) &&
@@ -1268,6 +1279,26 @@ function updateFilterBadge() {
   const n = activeFilterCount(), badge = $("filterBadge");
   badge.textContent = n;
   badge.classList.toggle("hidden", !n);
+  $("resetSearch").classList.toggle("hidden", !(n || fval("q") || quickOrder));
+  const applied = $("appliedFilters");
+  applied.replaceChildren();
+  for (const id of ADV_FILTER_IDS) {
+    const field = $(id);
+    if (!fval(id)) continue;
+    const value = field.selectedOptions?.[0]?.textContent ||
+      (field.type === "date" ? field.value.split("-").reverse().join("/") : fval(id));
+    const label = field.labels[0].textContent + ": " + value;
+    const button = document.createElement("button");
+    button.className = "smallbtn";
+    button.textContent = label + " ×";
+    button.setAttribute("aria-label", "Remover " + label);
+    button.onclick = () => {
+      field.value = "";
+      field.dispatchEvent(new Event("input", {bubbles:true}));
+      $("toggleFilters").focus({preventScroll:true});
+    };
+    applied.append(button);
+  }
 }
 
 /* No máximo UMA ação rápida primária no cartão: a próxima etapa do fluxo. */
@@ -1728,9 +1759,7 @@ function render() {
   $("empty").classList.toggle("hidden", list.length > 0);
   if (!list.length) {
     $("empty").innerHTML = all.length
-      ? `Nenhuma nota com esses filtros nesta área.<br>
-         <button class="btn secondary small" style="margin-top:10px"
-           onclick="document.getElementById('clearFilters').click()">Limpar filtros</button>`
+      ? `Nenhuma nota encontrada. Revise a busca ou os filtros desta área.`
       : `Nenhuma nota nesta área ainda.` + (canEdit()
         ? `<br><button class="btn small" style="margin-top:10px"
              onclick="openRegisterSheet()">+ Registrar a primeira nota</button>` : "");
@@ -1896,7 +1925,12 @@ $("clearFilters").onclick = () => {
   currentPage = 1;
   render();
 };
+$("resetSearch").onclick = () => $("clearFilters").click();
+$("q").addEventListener("keydown", e => {
+  if (e.key === "Enter" && !e.isComposing) $("q").blur();
+});
 function setFiltersOpen(open) {
+  $("filtersLabel").textContent = open ? "Fechar filtros" : "Mais filtros";
   document.body.classList.toggle("filters-closed", !open);
   $("toggleFilters").setAttribute("aria-expanded", String(open));
 }
@@ -2717,7 +2751,7 @@ $("backupBtn").onclick = async () => {
   try { extra = {...await Orders.backupData(), ...await Loading.backupData(), ...await Flyers.backupData()}; }
   catch (e) { toast("Backup não gerado, para não sair incompleto: " + e.message, true, 8000); return; }
   const blob = new Blob([JSON.stringify(
-    {exportedAt: new Date().toISOString(), version: "2.9.1",
+    {exportedAt: new Date().toISOString(), version: "2.10.0",
      notes: notes.map(n => normalizeNoteOrders(JSON.parse(JSON.stringify(n)))),
      people, ...extra}, null, 2)],
     {type: "application/json"});
