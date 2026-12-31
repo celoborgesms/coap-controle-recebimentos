@@ -1,4 +1,4 @@
-/* COAP — Controle de Recebimentos v2.8.0
+/* COAP — Controle de Recebimentos v2.8.1
    - Abas liberadas por pessoa, modo escuro e botão Voltar (navegacao.js),
      panfletos (panfletos.js), histórico também de alterações
    - v2.4.0:
@@ -2717,7 +2717,7 @@ $("backupBtn").onclick = async () => {
   try { extra = {...await Orders.backupData(), ...await Loading.backupData(), ...await Flyers.backupData()}; }
   catch (e) { toast("Backup não gerado, para não sair incompleto: " + e.message, true, 8000); return; }
   const blob = new Blob([JSON.stringify(
-    {exportedAt: new Date().toISOString(), version: "2.8.0",
+    {exportedAt: new Date().toISOString(), version: "2.8.1",
      notes: notes.map(n => normalizeNoteOrders(JSON.parse(JSON.stringify(n)))),
      people, ...extra}, null, 2)],
     {type: "application/json"});
