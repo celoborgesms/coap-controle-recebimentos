@@ -1,4 +1,9 @@
-# COAP — Controle de Recebimentos (v2.7.0)
+# COAP — Controle de Recebimentos (v2.8.0)
+
+Novidades da v2.8.0: apagar de uma vez os pedidos importados do bloco de notas (uma
+linha só no histórico, recuperável por 30 dias); limpar a planilha em Lotes para o
+WhatsApp; histórico com 10 itens por página e botão de limpar, só para administrador.
+**Precisa rodar uma vez no Supabase:** `supabase-atualizacao.sql`.
 
 Novidades da v2.7.0 (panfletos): as fotos viraram gravuras a traço, com versão
 colorida e versão em preto puro para impressora preto e branco. Entraram algodão e

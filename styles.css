@@ -1024,7 +1024,8 @@ body{font:500 16px/1.5 Barlow,system-ui,-apple-system,"Segoe UI",Arial,sans-seri
 .hist-body .smallbtn{margin-top:7px}
 .was{text-decoration:line-through;color:var(--muted)}
 .hist-to{position:absolute;width:1px;height:1px;overflow:hidden;clip-path:inset(50%)}
-.hist-more{margin-top:12px}
+#histPages{margin:14px 0 0}
+#histTop{scroll-margin-top:90px}
 
 /* panfletos */
 .fl-cols{display:grid;grid-template-columns:minmax(0,1fr) minmax(320px,430px);gap:16px;align-items:start}

@@ -10,7 +10,7 @@ const Orders = (() => {
   const T = "loading_orders", LS_ORDERS = "coap_pedidos_salvos_v1", LS_BACKUP = "coap_ultimo_backup_v1",
     LS_SNOOZE = "coap_lembrar_backup_v1", PAGE = 20, WEEK = 7 * 864e5;
   const NO_NAME = "SEM NOME";
-  let ready = false, v24 = false, v25 = false, page = 1, total = 0, list = [], bound = false, seq = 0;
+  let ready = false, v24 = false, v25 = false, v28 = false, page = 1, total = 0, list = [], bound = false, seq = 0;
   let review = null; // {fileName, text, blocks, page, onlyIssues}
   const fold = v => Loading.fold(v);
   // aqui "1.500" é mil e quinhentos (escrito por gente), não um e meio
@@ -246,10 +246,11 @@ const Orders = (() => {
   const NOT_READY = "falta rodar o código da atualização no Supabase.";
   function needReady() { if (CLOUD && !ready) throw new Error(NOT_READY); }
   async function checkReady() {
-    if (!CLOUD) return ready = v24 = v25 = true;
+    if (!CLOUD) return ready = v24 = v25 = v28 = true;
     const {error} = await sb.from(T).select("id,invoice").limit(1);
     v24 = !error;
     if (v24) { const p = await sb.from("profiles").select("tabs").limit(1); v25 = !p.error; }
+    if (v25) { const p = await sb.from("audit_log").select("items_count").limit(1); v28 = !p.error; }
     // 42703: a tabela existe, só falta a coluna da nota fiscal
     ready = !error || error.code === "42703";
     return ready;
@@ -401,6 +402,33 @@ const Orders = (() => {
       } else writeLocal(readLocal().filter(x => x.id !== r.id));
       toast("Pedido excluído."); refresh();
     } catch (e) { toast("Não consegui excluir: " + e.message, true); }
+  }
+
+  /* apaga de uma vez só o que veio do bloco de notas; os feitos pela foto ficam */
+  async function removeImported() {
+    if (!v28) { toast(isAdmin() ? "Falta rodar o código novo no Supabase. O aviso com o botão Copiar código está no topo da página." : "Peça ao administrador para rodar o código novo no Supabase.", true, 7000); return; }
+    const btn = $("orWipe"); btn.disabled = true;
+    try {
+      let n, nf;
+      if (CLOUD) {
+        const imported = () => sb.from(T).select("id", {count: "exact", head: true}).eq("source", "importado");
+        const [a, b] = await Promise.all([imported(), imported().neq("invoice", "")]);
+        if (a.error || b.error) throw new Error((a.error || b.error).message || "sem resposta do banco.");
+        n = a.count; nf = b.count;
+      } else { const all = readLocal().filter(r => r.source === "importado"); n = all.length; nf = all.filter(r => r.invoice).length; }
+      if (!n) { toast("Não há pedido importado do bloco de notas."); return; }
+      if (!await confirmModal({title: "Apagar os importados", confirmText: `Sim, apagar ${n.toLocaleString("pt-BR")}`, danger: true,
+        message: `Apagar <b>${plural(n, "pedido importado", "pedidos importados")}</b> do bloco de notas?` +
+          (nf ? ` ${plural(nf, "deles já tem", "deles já têm")} nota fiscal informada.` : "") +
+          ` A busca e os filtros da tela não contam aqui: vão todos. Os pedidos feitos pela foto continuam. ${CLOUD ? "Um administrador pode recuperar por 30 dias, no Histórico." : "Não dá para desfazer."}`})) return;
+      if (CLOUD) {
+        const {data, error} = await sb.rpc("delete_imported_orders");
+        if (error) throw new Error(error.message);
+        n = data;
+      } else writeLocal(readLocal().filter(r => r.source !== "importado"));
+      page = 1; await refresh(); toast(`${plural(n, "pedido importado apagado", "pedidos importados apagados")}.`);
+    } catch (e) { toast("Não consegui apagar: " + e.message, true); }
+    finally { btn.disabled = false; }
   }
 
   function editOrder(r) {
@@ -582,6 +610,7 @@ const Orders = (() => {
     $("orNext").onclick = () => { page++; refresh(); };
     $("orExcel").onclick = e => exportRows(e.currentTarget, "xlsx");
     $("orTxt").onclick = e => exportRows(e.currentTarget, "txt");
+    $("orWipe").onclick = removeImported;
     $("orImport").onclick = () => $("orFile").click();
     $("orFile").onchange = e => { const f = e.target.files[0]; e.target.value = ""; openFile(f); };
     $("orList").onclick = async e => {
@@ -609,7 +638,7 @@ const Orders = (() => {
   }
   async function start() { // depois do login
     try { await checkReady(); } catch { ready = false; }
-    $("ldSetup").classList.toggle("hidden", !(CLOUD && isAdmin() && !(ready && v24 && v25)));
+    $("ldSetup").classList.toggle("hidden", !(CLOUD && isAdmin() && !(ready && v24 && v25 && v28)));
     $("ldSetupCopy").onclick = async () => {
       try {
         const res = await fetch("supabase-atualizacao.sql");
@@ -628,7 +657,7 @@ const Orders = (() => {
   }
   Nav.addLayer({isOpen: () => !!review && area === "loading" && !$("ldOrdersView").classList.contains("hidden"), close: closeReview, dirty: () => true});
   function open() { bind(); refresh(); }
-  return {start, open, hasV24: () => v24, upToDate: () => v24 && v25, renameCooperado, savePhoto, markBackup, backupData, restore, checkReady, isReady: () => ready,
+  return {start, open, hasV24: () => v24, hasV28: () => v28, upToDate: () => v24 && v25, renameCooperado, savePhoto, markBackup, backupData, restore, checkReady, isReady: () => ready,
     parseNotepad, parseItem, orderToText, decodeText};
 })();
 window.Orders = Orders;
