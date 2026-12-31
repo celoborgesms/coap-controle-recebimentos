@@ -1,4 +1,4 @@
-/* COAP — Panfletos para a nota fiscal (v2.6.0)
+/* COAP — Panfletos para a nota fiscal (v2.7.0)
    Cada panfleto ocupa 1/4 de folha A4. O desenho é feito uma vez, em
    600 pontos por polegada, e repetido quatro vezes no PDF: o que
    aparece na prévia é exatamente o que sai na impressora.          */
@@ -54,13 +54,14 @@ const Flyers = (() => {
     text: "A COAP agradece a confiança de cada cooperado ao longo deste ano. Desejamos um período festivo de harmonia e um ano vindouro de realizações."};
   /* Imagens prontas em assets/panfletos. A frase aparece embaixo da imagem. */
   const ARTS = {soja: ["Soja", "Da semente ao grão, cuidado em cada viagem."],
+    pragas: ["Pragas da soja", "Lavoura protegida começa no transporte certo."],
     milho: ["Milho", "Quem cuida da carga colhe tranquilidade."],
+    algodao: ["Algodão", "Do campo à estrada, cuidado em cada carga."],
     feijao: ["Feijão", "Carga bem cuidada, campo bem cuidado."],
-    colheitadeira: ["Colheitadeira", "Boa colheita começa com cuidado."],
-    aviao: ["Avião agrícola", "Na lavoura, voo certo. Na estrada, carga segura."],
-    agricultor: ["Produtor e colheitadeira", "Segurança na estrada, respeito a quem produz."]};
+    aviao: ["Avião agrícola", "Na lavoura, voo certo. Na estrada, carga segura."]};
   const artOf = img => img && img.startsWith("data:") ? "" : ARTS[(img || "").slice(2)] ? img.slice(2) : "soja";
-  const heroFile = img => artOf(img) ? `assets/panfletos/${artOf(img)}.jpg` : img;
+  /* cada gravura tem a versão colorida e a de traço preto puro, feita para impressora preto e branco */
+  const heroFile = (img, mono) => artOf(img) ? `assets/panfletos/${artOf(img)}${mono ? "-pb.png" : ".jpg"}` : img;
   /* mesmas regras em menos palavras, para a letra sair maior */
   const SHORT = {comida: "Não transporte junto com alimentos, bebidas, rações, sementes para consumo, medicamentos ou outros itens de uso humano ou animal.",
     caminhao: "Só em veículo com carroceria ou baú. Proibido em carro de passeio, no porta-malas ou na cabine de passageiros.",
@@ -74,7 +75,7 @@ const Flyers = (() => {
   const withArt = (base, art) => () => ({...base(), hero: {...HERO, img: "a:" + art, caption: ARTS[art][1]}});
   const BUILTIN = [
     ...Object.keys(ARTS).map(k => ({id: k === "soja" ? "b:transporte" : "b:" + k, name: "Transporte: " + ARTS[k][0].toLowerCase(), make: withArt(TRANSPORT, k)})),
-    {id: "b:grande", name: "Transporte: letra maior, texto curto", make: withArt(BIG, "colheitadeira")},
+    {id: "b:grande", name: "Transporte: letra maior, texto curto", make: withArt(BIG, "soja")},
     {id: "b:festas", name: "Transporte: Boas Festas, só frase", make: () => ({...TRANSPORT(), hero: {...HERO, mode: "text"}})},
     {id: "b:safra", name: "Transporte: Boa safra, só frase", make: () => ({...TRANSPORT(), hero: {...HERO, mode: "text", small: "Aos nossos cooperados", title: "Boa safra!", text: "Que o trabalho no campo renda uma ótima colheita. Conte com a COAP."}})},
     {id: "b:branco", name: "Em branco", make: () => ({title: "Título do panfleto", hero: {...HERO},
@@ -85,6 +86,8 @@ const Flyers = (() => {
     ["Soja", "Safra de soja", "Do plantio à colheita", "Cada saca começa com um bom manejo e chega longe com cuidado na estrada."],
     ["Milho", "Safra de milho", "Milho forte, manejo certo", "Escolha, transporte e aplique com segurança. A COAP está ao seu lado."],
     ["Feijão", "Safra de feijão", "Cuidado em cada grão", "Bom manejo na lavoura e carga segura no caminho fazem a diferença."],
+    ["Algodão", "Safra de algodão", "Pluma boa pede cuidado", "Manejo certo na lavoura e transporte seguro do começo ao fim."],
+    ["Controle de pragas", "Soja e milho protegidos", "Praga se vence com cuidado", "Produto certo, na dose da receita e transportado com segurança."],
     ["Dia do Agricultor", "28 de julho", "Feliz Dia do Agricultor", "Nosso reconhecimento a quem planta, cuida e colhe todos os dias."],
     ["Agradecimento", "Obrigado", "Juntos no campo", "A COAP agradece a sua confiança e a parceria de sempre."]];
 
@@ -120,7 +123,7 @@ const Flyers = (() => {
     await Promise.all(["600 20px Barlow", "700 20px Barlow", '600 20px "Barlow Semi"', "500 20px Barlow"].map(f => document.fonts.load(f, "ação"))).catch(() => {});
     const look = (i, dark = .08, span = .84, gamma = .72) => i && mono ? gray(i, dark, span, gamma) : i;
     const logo = look(await loadImage("assets/logo-coap.png"), .26, .68, .92);
-    const hero = m.hero.mode === "image" ? look(await loadImage(heroFile(m.hero.img)).catch(() => null)) : null;
+    const hero = m.hero.mode === "image" ? await loadImage(heroFile(m.hero.img, mono)).then(i => artOf(m.hero.img) ? i : look(i)).catch(() => null) : null;
     C = mono ? MONO : COLOR; // daqui para baixo nada espera: a cor não se mistura entre dois desenhos
     canvas.width = Math.round(W * k); canvas.height = Math.round(H * k);
     const pt = .3528, u = v => v * k;
