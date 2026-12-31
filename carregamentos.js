@@ -293,7 +293,7 @@ const Loading = (() => {
       sheet = parseWorkbook(wb);
       for (const ld of sheet.loads) for (const p of ld.products)
         if (productNames.has(p.sku)) p.name = productNames.get(p.sku);
-      $("ldFileName").textContent = file.name;
+      $("ldFileName").textContent = file.name; $("ldClear").classList.remove("hidden");
       $("ldLoad").innerHTML = sheet.loads.map((l, i) =>
         `<option value="${i}">${esc(l.raw || "Sem pedido informado")}</option>`).join("");
       $("ldLoadField").classList.toggle("hidden", sheet.loads.length < 2);
@@ -301,11 +301,20 @@ const Loading = (() => {
       if (sheet.loads.length > 1)
         toast(`A planilha tem ${sheet.loads.length} carregamentos. Escolha qual quer copiar.`);
     } catch (e) {
-      sheet = load = null;
-      $("ldResult").classList.add("hidden");
-      $("ldFileName").textContent = "";
+      clearSheet();
       infoModal("Não consegui ler a planilha", esc(file.name + ": " + e.message));
     }
+  }
+  function clearSheet() {
+    sheet = load = null;
+    $("ldResult").classList.add("hidden"); $("ldLoadField").classList.add("hidden"); $("ldClear").classList.add("hidden");
+    $("ldFileName").textContent = ""; $("ldText").value = ""; $("ldProducts").innerHTML = "";
+  }
+  async function askClear() {
+    const edited = load && $("ldText").value !== buildText(load.products, textOptions());
+    if (edited && !await confirmModal({title: "Limpar a planilha", confirmText: "Limpar", danger: true,
+      message: "Você mudou o texto à mão. Limpar apaga essas mudanças."})) return;
+    clearSheet(); toast("Planilha limpa. Os nomes corrigidos continuam salvos.");
   }
   function chooseLoad(i) {
     load = sheet.loads[i];
@@ -550,6 +559,7 @@ const Loading = (() => {
     document.querySelectorAll("[data-ldview]").forEach(b => b.onclick = () => show(b.dataset.ldview));
     $("ldFile").onchange = e => { const f = e.target.files[0]; e.target.value = ""; readFile(f); };
     $("ldPick").onclick = () => $("ldFile").click();
+    $("ldClear").onclick = askClear;
     const drop = $("ldDrop");
     drop.ondragover = e => { e.preventDefault(); drop.classList.add("over"); };
     drop.ondragleave = () => drop.classList.remove("over");

@@ -1,5 +1,5 @@
 -- ============================================================
--- COAP — Controle de Recebimentos · atualização v2.5.0
+-- COAP — Controle de Recebimentos · atualização v2.8.0
 -- Cole TODO este arquivo no SQL Editor do Supabase e clique Run.
 -- Serve para quem já rodou qualquer versão anterior.
 -- Não apaga notas, pedidos ou usuários. Pode rodar mais de uma vez.
@@ -117,6 +117,8 @@ returns trigger language plpgsql security definer set search_path = public as $$
 declare
   j jsonb := to_jsonb(old);
 begin
+  -- apagar em lote grava uma linha só (delete_imported_orders)
+  if current_setting('coap.bulk', true) = '1' then return old; end if;
   insert into public.audit_log (user_id, user_name, entity, label, data)
   values (auth.uid(),
     coalesce((select name from public.profiles where id = auth.uid()), 'Direto no banco'),
@@ -189,6 +191,7 @@ create trigger log_deletion after delete on public.flyers for each row execute f
 
 alter table public.audit_log add column if not exists action text not null default 'delete';
 alter table public.audit_log add column if not exists new_data jsonb;
+alter table public.audit_log add column if not exists items_count integer; -- v2.8.0: várias coisas apagadas de uma vez
 
 -- Grava como era e como ficou, só quando muda algo que a pessoa vê
 create or replace function public.log_change()
@@ -238,6 +241,18 @@ begin
     where id = log_id and restored_at is null and at > now() - interval '30 days' for update;
   if not found then raise exception 'Este item já foi recuperado ou passou de 30 dias.'; end if;
   j := r.data;
+  if jsonb_typeof(j) = 'array' then -- pedidos importados apagados de uma vez
+    insert into public.loading_orders
+      select o.* from jsonb_array_elements(j) e cross join lateral jsonb_populate_record(null::public.loading_orders,
+        case when exists (select 1 from public.profiles where id = (e->>'created_by')::uuid) then e
+          else jsonb_set(e, '{created_by}', 'null'::jsonb) end) o
+      on conflict do nothing;
+    get diagnostics n = row_count;
+    if n = 0 then raise exception 'Esses pedidos já estão no sistema.'; end if;
+    update public.audit_log set restored_at = now(),
+      restored_by = (select name from public.profiles where id = auth.uid()) where id = log_id;
+    return;
+  end if;
   if j ? 'created_by' and not exists (select 1 from public.profiles where id = (j->>'created_by')::uuid) then
     j := jsonb_set(j, '{created_by}', 'null'::jsonb);
   end if;
@@ -268,5 +283,46 @@ begin
 end $$;
 revoke all on function public.restore_deleted(uuid) from public, anon;
 grant execute on function public.restore_deleted(uuid) to authenticated;
+
+-- ---------- v2.8.0: apagar os importados de uma vez e limpar o histórico ----------
+-- Apaga só o que veio do bloco de notas. Vira UMA linha no histórico, com cópia
+-- de tudo, e o administrador pode recuperar por 30 dias.
+create or replace function public.delete_imported_orders()
+returns integer language plpgsql security definer set search_path = public as $$
+declare
+  n integer;
+  copy jsonb;
+begin
+  if not public.has_loading_access() then
+    raise exception 'Seu usuário não tem acesso aos pedidos.';
+  end if;
+  perform set_config('coap.bulk', '1', true);
+  with gone as (delete from public.loading_orders where source = 'importado' returning *)
+    select count(*), jsonb_agg(to_jsonb(gone)) into n, copy from gone;
+  perform set_config('coap.bulk', '', true);
+  if n > 0 then
+    insert into public.audit_log (user_id, user_name, entity, label, data, items_count)
+    values (auth.uid(), coalesce((select name from public.profiles where id = auth.uid()), 'Direto no banco'),
+      'loading_orders', 'Pedidos importados do bloco de notas', copy, n);
+  end if;
+  return n;
+end $$;
+revoke all on function public.delete_imported_orders() from public, anon;
+grant execute on function public.delete_imported_orders() to authenticated;
+
+create or replace function public.clear_history()
+returns integer language plpgsql security definer set search_path = public as $$
+declare
+  n integer;
+begin
+  if public.my_role() is distinct from 'admin' then
+    raise exception 'Só o administrador pode limpar o histórico.';
+  end if;
+  delete from public.audit_log where id is not null;
+  get diagnostics n = row_count;
+  return n;
+end $$;
+revoke all on function public.clear_history() from public, anon;
+grant execute on function public.clear_history() to authenticated;
 
 notify pgrst, 'reload schema';
