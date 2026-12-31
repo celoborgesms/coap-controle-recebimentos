@@ -1,7 +1,8 @@
 /* COAP — cache do aplicativo para abrir rápido no celular.
    Dados das notas NUNCA ficam aqui: vêm sempre da nuvem (Supabase). */
-const CACHE = "coap-recebimentos-v10";
-const SHELL = ["./", "index.html", "styles.css", "app.js", "carregamentos.js", "pedidos.js", "historico.js", "navegacao.js", "panfletos.js", "assets/panfleto-colheita.jpg", "assets/panfleto-trigo.jpg", "config.js",
+const CACHE = "coap-recebimentos-v11";
+const SHELL = ["./", "index.html", "styles.css", "app.js", "carregamentos.js", "pedidos.js", "historico.js", "navegacao.js", "panfletos.js", "assets/panfletos/soja.jpg", "assets/panfletos/soja-mini.jpg", "assets/panfletos/milho.jpg", "assets/panfletos/milho-mini.jpg", "assets/panfletos/feijao.jpg", "assets/panfletos/feijao-mini.jpg", "assets/panfletos/colheitadeira.jpg", "assets/panfletos/colheitadeira-mini.jpg", "assets/panfletos/aviao.jpg", "assets/panfletos/aviao-mini.jpg", "assets/panfletos/agricultor.jpg", "assets/panfletos/agricultor-mini.jpg",
+  "config.js",
   "manifest.webmanifest", "assets/logo-coap.png", "assets/simbolo-96.png", "assets/icone-192.png",
   "fonts/barlow-500.woff2", "fonts/barlow-600.woff2", "fonts/barlow-700.woff2", "fonts/barlow-semi-600.woff2", "jspdf.umd.min.js"];
 

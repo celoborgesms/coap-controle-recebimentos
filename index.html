@@ -4,7 +4,7 @@
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover">
 <meta name="theme-color" content="#17452f">
-<title>COAP | Controle de Recebimentos v2.5.1</title>
+<title>COAP | Controle de Recebimentos v2.6.0</title>
 <link rel="icon" href="assets/icone-192.png">
 <link rel="apple-touch-icon" href="assets/icone-192.png">
 <link rel="manifest" href="manifest.webmanifest">
@@ -268,7 +268,7 @@ try{var t=localStorage.getItem("coap_tema_v1")||"auto";document.documentElement.
   </section>
 
   <section id="flyersArea" class="hidden">
-    <div class="bar"><div><h2>Panfletos</h2><div class="muted">Para grampear na nota fiscal. Cada folha A4 sai com 4 panfletos iguais.</div></div></div>
+    <div class="bar"><div><h2>Panfletos</h2><div class="muted">Para grampear na nota fiscal. Escolha um modelo pronto, mude o que quiser e baixe o PDF.</div></div></div>
     <div class="fl-cols">
       <div class="fl-edit">
         <section class="panel">
@@ -284,8 +284,10 @@ try{var t=localStorage.getItem("coap_tema_v1")||"auto";document.documentElement.
             <label><input type="radio" name="flHero" value="image"><span>Imagem</span></label>
             <label><input type="radio" name="flHero" value="text"><span>Frase</span></label>
             <label><input type="radio" name="flHero" value="none"><span>Nada</span></label></div>
-          <div id="flImageBox"><div class="row"><button class="btn secondary" id="flPick">Escolher outra imagem</button>
-            <button class="btn secondary" id="flImgReset">Voltar ao trator</button></div>
+          <div id="flImageBox"><div class="fl-arts" id="flArts" role="group" aria-label="Imagens prontas"></div>
+            <div class="field"><label for="flCaption">Frase embaixo da imagem (opcional)</label><input id="flCaption" autocomplete="off"></div>
+            <h4>Usar a sua imagem</h4>
+            <button class="btn secondary" id="flPick">Escolher do aparelho</button>
             <input id="flFile" type="file" accept="image/*" hidden>
             <div class="fl-guide"><div class="fl-guide-shape" aria-hidden="true">4,6 × 1,95 cm</div>
               <p><b>Tamanho ideal: 1600 × 680 pixels</b>, deitada. O mínimo é 1100 × 470. Fundo branco, em JPG ou PNG. Desenho com bastante contraste sai melhor em preto e branco.</p></div>
@@ -307,15 +309,16 @@ try{var t=localStorage.getItem("coap_tema_v1")||"auto";document.documentElement.
           <label class="checkline"><input type="checkbox" id="flNoticeOn"> Mostrar o quadro de aviso</label>
           <div id="flNoticeBox" class="fl-stack"><div class="field"><label for="flNoticeTitle">Título</label><input id="flNoticeTitle"></div>
             <div class="field"><label for="flNoticeText">Texto</label><textarea id="flNoticeText" rows="5"></textarea></div></div>
-          <label class="checkline"><input type="checkbox" id="flWheat"> Trigo no rodapé</label>
         </section>
       </div>
       <section class="panel fl-preview">
-        <h3>Tamanho real: 10,5 × 14,8 cm</h3>
+        <h3 id="flSize"></h3>
+        <div class="fl-choice fl-color" role="radiogroup" aria-label="Cor da impressão"><label><input type="radio" name="flColor" value="cor"><span>Colorido</span></label><label><input type="radio" name="flColor" value="pb"><span>Preto e branco</span></label></div>
         <canvas id="flCanvas" role="img" aria-label="Prévia do panfleto"></canvas>
         <p class="warnbox hidden" id="flWarn"></p>
-        <div class="fl-print"><label class="checkline"><input type="checkbox" id="flGray"> Impressora preto e branco</label>
+        <div class="fl-print"><div class="field"><label for="flPer">Panfletos por folha A4</label><select id="flPer"><option value="4">4 por folha</option><option value="2">2 por folha, letra maior</option><option value="1">1 por folha, tipo cartaz</option></select></div>
           <label class="checkline"><input type="checkbox" id="flCut"> Linhas de corte</label></div>
+        <p class="muted">Vai imprimir em impressora preto e branco? Escolha Preto e branco: a letra e os desenhos saem em preto cheio, mais nítidos.</p>
         <div class="fl-out"><button class="btn" id="flPdf">Baixar PDF</button><button class="btn secondary" id="flPrint">Imprimir</button></div>
       </section>
     </div>
@@ -385,7 +388,7 @@ try{var t=localStorage.getItem("coap_tema_v1")||"auto";document.documentElement.
     </section>
   </section>
 
-  <div class="footer">Cooperativa Agropecuária Primavera. Versão 2.5.1</div>
+  <div class="footer">Cooperativa Agropecuária Primavera. Versão 2.6.0</div>
 </main>
 </div>
 

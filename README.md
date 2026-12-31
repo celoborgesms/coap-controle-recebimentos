@@ -1,4 +1,10 @@
-# COAP — Controle de Recebimentos (v2.5.1)
+# COAP — Controle de Recebimentos (v2.6.0)
+
+Novidades da v2.6.0 (panfletos): seis imagens realistas prontas com frase, modelos
+novos (incluindo letra maior com texto curto), 4, 2 ou 1 panfleto por folha e escolha
+entre colorido e preto e branco. O trigo do rodapé saiu. Nada muda no Supabase.
+Imagens: avião agrícola, foto em domínio público do USDA Forest Service (William M.
+Ciesla, 1988), recortada; as demais foram geradas por IA no Canva.
 
 Novidades da v2.5.1: panfleto com ilustração e trigo novos, ícones cheios, modo
 para impressora preto e branco e orientação do tamanho da imagem. Nada muda no Supabase.
