@@ -859,7 +859,7 @@ const Loading = (() => {
   }
 
   /* ---------- ligação com a página ---------- */
-  let current = "lots";
+  let current = "photo";
   function show(view) {
     current = view;
     if (area === "loading") Nav.visit({area, view});

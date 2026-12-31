@@ -1,4 +1,8 @@
-# COAP — Controle de Recebimentos (v2.9.0)
+# COAP — Controle de Recebimentos (v2.9.1)
+
+Novidades da v2.9.1: Carregamentos abre em Montar pedido e segue a ordem do trabalho;
+"Cadastros e usuários" virou "Administração"; tema escuro em grafite azulado, com o
+verde da COAP nos botões e no menu. Nada muda no Supabase.
 
 Novidades da v2.9.0: "Foto do pedido" virou "Montar pedido". Importa o cadastro de
 produtos do Wemov (código e nome) e baixa a planilha de importação da separação, no
