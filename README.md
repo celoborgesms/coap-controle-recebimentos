@@ -1,4 +1,7 @@
-# COAP — Controle de Recebimentos (v2.5.0)
+# COAP — Controle de Recebimentos (v2.5.1)
+
+Novidades da v2.5.1: panfleto com ilustração e trigo novos, ícones cheios, modo
+para impressora preto e branco e orientação do tamanho da imagem. Nada muda no Supabase.
 
 Novidades da v2.5.0:
 

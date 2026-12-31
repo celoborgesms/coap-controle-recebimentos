@@ -1032,7 +1032,6 @@ body{font:500 16px/1.5 Barlow,system-ui,-apple-system,"Segoe UI",Arial,sans-seri
 .fl-preview{position:sticky;top:16px}
 .fl-preview h3{font-size:16px}
 #flCanvas{display:block;width:100%;height:auto;border:1px solid var(--line);background:#fff}
-#flCanvas.gray{filter:grayscale(1)}
 #flWarn{margin:10px 0 0}
 .fl-print{display:flex;flex-wrap:wrap;gap:0 22px;margin:8px 0}
 .fl-out{display:grid;grid-template-columns:1fr 1fr;gap:8px}
@@ -1069,3 +1068,8 @@ body{font:500 16px/1.5 Barlow,system-ui,-apple-system,"Segoe UI",Arial,sans-seri
   .bar .muted{line-height:1.35}
 }
 @media(max-width:1000px){.fl-preview.panel{order:-1}}
+.fl-guide{display:flex;gap:14px;align-items:center;margin:12px 0}
+.fl-guide p{margin:0;font-size:14.5px}
+.fl-guide-shape{flex:0 0 132px;aspect-ratio:46/19.5;border:2px dashed #7f9a89;border-radius:4px;display:flex;align-items:center;justify-content:center;font-size:13px;font-weight:600;color:var(--muted)}
+#flImgInfo{margin:0 0 12px}
+@media(max-width:700px){.fl-guide{flex-direction:column;align-items:flex-start}}

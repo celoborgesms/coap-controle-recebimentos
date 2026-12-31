@@ -4,7 +4,7 @@
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover">
 <meta name="theme-color" content="#17452f">
-<title>COAP | Controle de Recebimentos v2.5.0</title>
+<title>COAP | Controle de Recebimentos v2.5.1</title>
 <link rel="icon" href="assets/icone-192.png">
 <link rel="apple-touch-icon" href="assets/icone-192.png">
 <link rel="manifest" href="manifest.webmanifest">
@@ -287,7 +287,10 @@ try{var t=localStorage.getItem("coap_tema_v1")||"auto";document.documentElement.
           <div id="flImageBox"><div class="row"><button class="btn secondary" id="flPick">Escolher outra imagem</button>
             <button class="btn secondary" id="flImgReset">Voltar ao trator</button></div>
             <input id="flFile" type="file" accept="image/*" hidden>
-            <p class="muted">Imagens deitadas e com fundo branco ficam melhores.</p></div>
+            <div class="fl-guide"><div class="fl-guide-shape" aria-hidden="true">4,6 × 1,95 cm</div>
+              <p><b>Tamanho ideal: 1600 × 680 pixels</b>, deitada. O mínimo é 1100 × 470. Fundo branco, em JPG ou PNG. Desenho com bastante contraste sai melhor em preto e branco.</p></div>
+            <p class="hidden" id="flImgInfo" role="status"></p>
+            <div class="field hidden" id="flFitBox"><label for="flFit">Encaixe da imagem</label><select id="flFit"><option value="contain">Mostrar a imagem inteira</option><option value="cover">Preencher o espaço (corta as sobras)</option></select></div></div>
           <div id="flTextBox" class="fl-stack"><div class="row" id="flPhrases" aria-label="Frases prontas"></div>
             <div class="field"><label for="flSmall">Linha de cima</label><input id="flSmall"></div>
             <div class="field"><label for="flHeroTitle">Frase principal</label><input id="flHeroTitle"></div>
@@ -304,14 +307,14 @@ try{var t=localStorage.getItem("coap_tema_v1")||"auto";document.documentElement.
           <label class="checkline"><input type="checkbox" id="flNoticeOn"> Mostrar o quadro de aviso</label>
           <div id="flNoticeBox" class="fl-stack"><div class="field"><label for="flNoticeTitle">Título</label><input id="flNoticeTitle"></div>
             <div class="field"><label for="flNoticeText">Texto</label><textarea id="flNoticeText" rows="5"></textarea></div></div>
-          <label class="checkline"><input type="checkbox" id="flWheat"> Trigo no rodapé (diminui um pouco a letra)</label>
+          <label class="checkline"><input type="checkbox" id="flWheat"> Trigo no rodapé</label>
         </section>
       </div>
       <section class="panel fl-preview">
         <h3>Tamanho real: 10,5 × 14,8 cm</h3>
         <canvas id="flCanvas" role="img" aria-label="Prévia do panfleto"></canvas>
         <p class="warnbox hidden" id="flWarn"></p>
-        <div class="fl-print"><label class="checkline"><input type="checkbox" id="flGray"> Preto e branco</label>
+        <div class="fl-print"><label class="checkline"><input type="checkbox" id="flGray"> Impressora preto e branco</label>
           <label class="checkline"><input type="checkbox" id="flCut"> Linhas de corte</label></div>
         <div class="fl-out"><button class="btn" id="flPdf">Baixar PDF</button><button class="btn secondary" id="flPrint">Imprimir</button></div>
       </section>
@@ -382,7 +385,7 @@ try{var t=localStorage.getItem("coap_tema_v1")||"auto";document.documentElement.
     </section>
   </section>
 
-  <div class="footer">Cooperativa Agropecuária Primavera. Versão 2.5.0</div>
+  <div class="footer">Cooperativa Agropecuária Primavera. Versão 2.5.1</div>
 </main>
 </div>
 
