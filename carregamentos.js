@@ -1,8 +1,9 @@
-/* COAP — Carregamentos (v2.8.1)
+/* COAP — Carregamentos (v2.9.0)
    1) Lotes para o WhatsApp: lê a planilha "Reservas" do WMS, soma por
       produto + lote e monta o texto pronto para copiar.
-   2) Foto do pedido: monta a tabela do cooperado (produto, quantidade,
-      pedido, data e horário do carregamento) e gera a imagem JPG.
+   2) Montar pedido: tabela do cooperado (produto, quantidade, pedido,
+      data e horário do carregamento). Gera a imagem JPG e a planilha
+      para importar a separação no Wemov.
    Usa as funções comuns do app.js ($, esc, toast, openModal, sb...).
    O arquivo do Excel é lido no próprio navegador; não é enviado a lugar nenhum. */
 "use strict";
@@ -274,15 +275,34 @@ const Loading = (() => {
     };
   }
   /* ---------- produtos da foto: lista própria, cresce sozinha ---------- */
-  const photoProducts = () => [...productNames].filter(([k]) => k.startsWith(PH) && k !== PH)
-    .map(([key, name]) => ({key, name})).sort((a, b) => a.name.localeCompare(b.name, "pt-BR"));
+  const WM = "WEMOV:"; // veio do cadastro do Wemov: código no "sku"; nome exato + tab + unidade no "name"
+  const productOf = (key, value) => {
+    const coded = key.startsWith(WM), [raw, unit = ""] = String(value).split("\t");
+    return {key, raw, name: cleanProduct(raw), unit, code: coded ? key.slice(WM.length) : ""};
+  };
+  let catalog = null; // montado uma vez e refeito quando a lista muda
+  function products() {
+    if (catalog) return catalog;
+    const list = [...productNames].filter(([k]) => k.startsWith(WM) || (k.startsWith(PH) && k !== PH))
+      .map(([k, v]) => productOf(k, v)).sort((a, b) => a.name.localeCompare(b.name, "pt-BR"));
+    const byName = new Map(), byCode = new Map();
+    for (const p of list) { if (p.code || !byName.has(fold(p.name))) byName.set(fold(p.name), p); if (p.code) byCode.set(p.code, p); }
+    return catalog = {list, byName, byCode};
+  }
+  const productByName = v => products().byName.get(fold(v)) || products().byCode.get(String(v ?? "").trim());
+  // linha com só o código do produto passa a ter o nome
+  function codesToNames() {
+    let n = 0;
+    if (photo) for (const r of photo.rows) { const p = products().byCode.get(r.product.trim()); if (p) { r.product = p.name; n++; } }
+    if (n) { saveDraft(); renderRows(); renderPreview(); }
+  }
   const cleanProduct = v => String(v ?? "").replace(/\s+/g, " ").trim();
   /* guarda os que ainda não estão na lista e devolve quantos entraram */
   async function learnProducts(names, mark) {
     const fresh = new Map();
     for (const v of names) {
       const name = cleanProduct(v), key = PH + fold(name);
-      if (name && !productNames.has(key)) fresh.set(key, name);
+      if (name && !productNames.has(key) && !productByName(name)) fresh.set(key, name);
     }
     const n = fresh.size;
     if (mark) fresh.set(PH, "-"); // já aproveitou os pedidos antigos: não repete
@@ -306,8 +326,10 @@ const Loading = (() => {
     } catch { /* tenta de novo na próxima vez */ }
   }
   function renderProductList() {
-    const list = photoProducts();
-    $("phProducts").innerHTML = list.map(p => `<option value="${esc(p.name)}">`).join("");
+    catalog = null;
+    const {list} = products();
+    $("phProducts").innerHTML = list.map(p => `<option value="${esc(p.name)}"${p.code ? ` label="Código ${esc(p.code)}"` : ""}>`).join("");
+    renderCodes();
     $("phProdManage").textContent = list.length ? `Produtos salvos (${list.length})` : "Produtos salvos";
   }
   async function dropProduct(key) {
@@ -322,22 +344,26 @@ const Loading = (() => {
   function editProduct(p) {
     openModal("Editar produto", `<form id="prodForm">
       <div class="field"><label for="prodName">Nome do produto</label><input id="prodName" value="${esc(p.name)}" autocomplete="off"></div>
-      <p class="muted">Muda só a lista. Os pedidos já salvos continuam como estão.</p>
+      <div class="field" style="margin-top:12px"><label for="prodCode">Código do produto no Wemov (SKU)</label><input id="prodCode" value="${esc(p.code)}" inputmode="numeric" autocomplete="off"></div>
+      <p class="muted">Para a planilha funcionar, o nome e o código precisam estar iguais aos do Wemov. Mudar aqui não altera os pedidos já salvos.</p>
       <div class="modal-actions"><button type="button" class="btn secondary" id="prodBack">Voltar</button>
       <button class="btn" type="submit" id="prodSave">Salvar</button></div></form>`, {back: openProducts});
     $("prodBack").onclick = openProducts;
     $("prodForm").onsubmit = async e => {
       e.preventDefault();
-      const name = cleanProduct($("prodName").value), key = PH + fold(name);
+      const name = cleanProduct($("prodName").value), code = $("prodCode").value.trim();
+      const key = code ? WM + code : PH + fold(name), twin = productByName(name);
       if (!name) { toast("Escreva o nome do produto.", true); return; }
-      if (key !== p.key && productNames.has(key)) { toast("Esse produto já está salvo.", true); return; }
+      if (key !== p.key && productNames.has(key)) { toast(code ? "Já existe um produto com esse código." : "Esse produto já está salvo.", true); return; }
+      if (twin && twin.key !== p.key) { toast("Já existe um produto com esse nome.", true); return; }
+      const value = (name === p.name ? p.raw : name) + (p.unit ? "\t" + p.unit : ""); // guarda os espaços do cadastro
       $("prodSave").disabled = true;
       try {
         if (cloudReady) {
-          const {error} = await sb.from("product_names").upsert({sku: key, name, updated_at: new Date().toISOString()});
+          const {error} = await sb.from("product_names").upsert({sku: key, name: value, updated_at: new Date().toISOString()});
           if (error) throw new Error(error.message);
         }
-        productNames.set(key, name);
+        productNames.set(key, value);
         if (key !== p.key) await dropProduct(p.key);
         if (!cloudReady) writeLS(LS_NAMES, [...productNames]);
         renderProductList(); openProducts(); toast("Produto alterado.");
@@ -345,22 +371,27 @@ const Loading = (() => {
     };
   }
   function openProducts() {
-    const total = photoProducts().length;
+    const total = products().list.length;
     openModal("Produtos salvos", `
-      <p class="muted" style="margin-top:0">Os produtos entram aqui sozinhos quando você salva, baixa ou envia a foto. Toque em um nome para colocar no pedido.</p>
+      <p class="muted" style="margin-top:0">Toque em um nome para colocar no pedido. Produto novo entra aqui sozinho quando você salva o pedido ou gera a foto.</p>
+      <div class="prod-import"><button class="btn secondary" id="prodImport">Importar cadastro do Wemov</button>
+        <span class="muted">Planilha .xlsx com código e nome. O que já está aqui não duplica.</span>
+        <input id="prodFile" type="file" accept=".xlsx" hidden></div>
       <form class="coop-add" id="prodAdd"><input id="prodNew" placeholder="Novo produto" aria-label="Novo produto" autocomplete="off"><button class="btn">Salvar</button></form>
-      ${total > 8 ? `<input class="coop-search" id="prodSearch" type="search" placeholder="Procurar" aria-label="Procurar produto">` : ""}
+      ${total > 8 ? `<input class="coop-search" id="prodSearch" type="search" placeholder="Procurar por nome ou código" aria-label="Procurar produto">` : ""}
       <div class="coop-list" id="prodList"></div>`, {noFocus: true});
     const draw = () => {
-      const words = fold($("prodSearch") ? $("prodSearch").value : "").split(" ");
-      $("prodList").innerHTML = photoProducts().filter(p => words.every(w => p.key.slice(PH.length).includes(w))).map(p => `<div class="coop-row">
-        <button class="coop-pick" data-pick="${esc(p.key)}">${esc(p.name)}</button>
+      const words = fold($("prodSearch") ? $("prodSearch").value : "").split(" "), {list} = products();
+      $("prodList").innerHTML = list.filter(p => words.every(w => (fold(p.name) + " " + p.code).includes(w))).map(p => `<div class="coop-row">
+        <button class="coop-pick" data-pick="${esc(p.key)}">${esc(p.name)}<small>${p.code ? "Código " + esc(p.code) : "Sem código do Wemov"}</small></button>
         <button class="smallbtn" data-edit="${esc(p.key)}" aria-label="Editar ${esc(p.name)}">${icon("pencil")}<span>Editar</span></button>
         <button class="smallbtn dangertext" data-del="${esc(p.key)}" aria-label="Apagar ${esc(p.name)}">${icon("trash")}<span>Apagar</span></button></div>`).join("") ||
-        `<p class="muted">${photoProducts().length ? "Nenhum produto encontrado." : "Nenhum produto salvo ainda."}</p>`;
+        `<p class="muted">${list.length ? "Nenhum produto encontrado." : "Nenhum produto salvo ainda."}</p>`;
     };
     draw();
     if ($("prodSearch")) $("prodSearch").oninput = draw;
+    $("prodImport").onclick = () => $("prodFile").click();
+    $("prodFile").onchange = e => importProducts(e.target.files[0]);
     $("prodAdd").onsubmit = async e => {
       e.preventDefault();
       const name = cleanProduct($("prodNew").value);
@@ -370,19 +401,84 @@ const Loading = (() => {
     };
     $("prodList").onclick = async e => {
       const b = e.target.closest("button"); if (!b) return;
-      const key = b.dataset.pick || b.dataset.edit || b.dataset.del, name = productNames.get(key);
-      if (b.dataset.edit) { editProduct({key, name}); return; }
+      const key = b.dataset.pick || b.dataset.edit || b.dataset.del, p = productOf(key, productNames.get(key));
+      if (b.dataset.edit) { editProduct(p); return; }
       if (b.dataset.del) {
-        try { await dropProduct(key); draw(); toast(name + " saiu da lista."); }
+        try { await dropProduct(key); draw(); toast(p.name + " saiu da lista."); }
         catch (err) { toast("Não consegui apagar: " + err.message, true); }
         return;
       }
       let i = photo.rows.findIndex(r => !r.product.trim());
       if (i < 0) i = photo.rows.push(blankRow()) - 1;
-      photo.rows[i].product = name;
+      photo.rows[i].product = p.name;
       saveDraft(); renderRows(); renderPreview(); closeModal();
       document.querySelector(`#phRows [data-row="${i}"][data-field="qty"]`).focus();
     };
+  }
+  /* ---------- cadastro de produtos exportado do Wemov ---------- */
+  const CATALOG = {code: ["CODIGO (SKU)", "SKU", "CODIGO", "CODIGO DO PRODUTO", "CODIGO DO PRODUTO (SKU)"],
+    name: ["NOME", "PRODUTO", "NOME DO PRODUTO", "DESCRICAO"], unit: ["UNIDADE DE MEDIDA", "UNIDADE", "UOM"]};
+  // no Wemov a unidade aparece abreviada (é assim na planilha de Reservas)
+  const UOM = {LITROS: "L", LITRO: "L", KILOGRAMA: "KG", QUILOGRAMA: "KG", KILOGRAMAS: "KG", DOSE: "DS", DOSES: "DS", UNIDADE: "UN"};
+  function rawText(cell) { // sem aparar: há nomes que começam com espaço no Wemov
+    const v = cell.value;
+    return typeof v === "string" ? v : v && v.richText ? v.richText.map(t => t.text).join("") : cellText(cell);
+  }
+  function parseCatalog(wb) {
+    for (const ws of wb.worksheets) for (let r = 1; r <= Math.min(ws.rowCount, 15); r++) {
+      const map = {};
+      ws.getRow(r).eachCell((cell, c) => { const t = fold(cellText(cell)); for (const k in CATALOG) if (!map[k] && CATALOG[k].includes(t)) map[k] = c; });
+      if (!map.code || !map.name) continue;
+      const out = new Map(); let skipped = 0;
+      for (let n = r + 1; n <= ws.rowCount; n++) {
+        const row = ws.getRow(n), code = cellText(row.getCell(map.code)), raw = rawText(row.getCell(map.name)).replace(/[\t\r\n]+/g, " ");
+        if (!code && !raw.trim()) continue;
+        if (!code || !raw.trim() || out.has(code)) { skipped++; continue; }
+        const u = map.unit ? fold(cellText(row.getCell(map.unit))) : "";
+        out.set(code, {raw, unit: UOM[u] || u});
+      }
+      if (out.size) return {items: out, skipped};
+    }
+    throw new Error("não encontrei as colunas de código (SKU) e nome do produto.");
+  }
+  async function importProducts(file) {
+    if (!file) return;
+    const btn = $("prodImport"); btn.disabled = true; btn.textContent = "Lendo a planilha...";
+    try {
+      if (!/\.xlsx$/i.test(file.name)) throw new Error("escolha um arquivo .xlsx. Se for .xls, abra no Excel e salve como .xlsx.");
+      if (!window.ExcelJS) throw new Error("o leitor de Excel não carregou. Confira a internet e atualize a página.");
+      const wb = new ExcelJS.Workbook();
+      try { await wb.xlsx.load(await file.arrayBuffer()); } catch { throw new Error("o arquivo não abriu como planilha Excel."); }
+      const {items, skipped} = parseCatalog(wb);
+      const fresh = [], renamed = [], replaced = [];
+      let same = 0;
+      for (const [code, {raw, unit}] of items) {
+        const key = WM + code, value = raw + (unit ? "\t" + unit : ""), had = productNames.get(key);
+        if (had === undefined) {
+          fresh.push([key, value]);
+          const loose = PH + fold(raw); // o mesmo nome já estava na lista, só que sem código
+          if (productNames.has(loose)) replaced.push(loose);
+        } else if (had.split("\t")[0] !== raw) renamed.push([key, value]);
+        else same++;
+      }
+      let update = false;
+      if (renamed.length) update = await confirmModal({title: "Nome diferente no Wemov", confirmText: "Usar o nome da planilha", cancelText: "Manter como está",
+        message: `${renamed.length === 1 ? "1 produto já salvo tem" : renamed.length + " produtos já salvos têm"} o mesmo código, mas o nome mudou na planilha. Exemplo: <b>${esc(productOf(...renamed[0]).name)}</b>. Para importar no Wemov, o nome precisa estar igual ao de lá.`});
+      const rows = [...fresh, ...(update ? renamed : [])];
+      if (cloudReady) for (let i = 0; i < rows.length; i += 400) {
+        const {error} = await sb.from("product_names").upsert(rows.slice(i, i + 400).map(([sku, name]) => ({sku, name, updated_at: new Date().toISOString()})));
+        if (error) throw new Error(error.message);
+      }
+      rows.forEach(([k, v]) => productNames.set(k, v));
+      for (const k of replaced) await dropProduct(k);
+      if (!cloudReady) writeLS(LS_NAMES, [...productNames]);
+      renderProductList(); codesToNames(); openProducts();
+      toast([`${fresh.length} ${fresh.length === 1 ? "produto novo" : "produtos novos"}`, same + (update ? 0 : renamed.length) ? `${same + (update ? 0 : renamed.length)} já estavam salvos` : "",
+        update ? `${renamed.length} com nome atualizado` : "", skipped ? `${skipped} linha(s) sem código, sem nome ou repetida(s) ficaram de fora` : ""].filter(Boolean).join(", ") + ".", false, 8000);
+    } catch (e) {
+      if ($("prodImport")) { btn.disabled = false; btn.textContent = "Importar cadastro do Wemov"; $("prodFile").value = ""; }
+      toast("Não consegui importar: " + e.message, true, 8000);
+    }
   }
   async function saveProductName(p) {
     if (!p.sku) return;
@@ -541,7 +637,8 @@ const Loading = (() => {
         <button class="smallbtn" data-rowup="${i}" ${i ? "" : "disabled"} aria-label="Subir linha ${i + 1}">↑</button>
         <button class="smallbtn" data-rowdown="${i}" ${i < photo.rows.length - 1 ? "" : "disabled"} aria-label="Descer linha ${i + 1}">↓</button>
         <button class="smallbtn dangertext" data-rowdel="${i}" aria-label="Excluir linha ${i + 1}">${icon("trash")}</button>
-      </span></div>`).join("");
+      </span><span class="ph-code"></span></div>`).join("");
+    renderCodes();
   }
   function drawPhoto(canvas, p) {
     const S = 2, H = 29, FONT = '"Calibri","Carlito","Segoe UI",Arial,sans-serif';
@@ -583,6 +680,7 @@ const Loading = (() => {
   }
   const renderPreview = () => drawPhoto($("phCanvas"), photo);
   function photoReady() {
+    codesToNames();
     const rows = photo.rows.filter(rowFilled);
     const missing = !photo.name.trim() ? "o nome do cooperado"
       : !rows.length ? "pelo menos um produto"
@@ -603,6 +701,110 @@ const Loading = (() => {
       await Orders.savePhoto(photo); saveDraft();
       toast(message + " Pedido guardado em Pedidos salvos.");
     } catch (e) { toast(message + " Mas o pedido não ficou salvo: " + e.message, true, 8000); }
+  }
+  /* ---------- planilha para importar a separação no Wemov ----------
+     O Wemov cria uma separação para cada texto diferente na coluna PEDIDO.
+     Por isso todas as linhas levam o mesmo texto, com todos os pedidos juntos. */
+  const LS_UNIT = "coap_wemov_unidade_v1";
+  const ptQty = v => { // aqui "1.500" é mil e quinhentos; "300L" vale 300
+    const t = String(v ?? "").trim().replace(/\s*[A-Za-zÀ-ú]+\.?$/, "");
+    return toNumber(/^\d{1,3}(\.\d{3})+$/.test(t) ? t.replace(/\./g, "") : t);
+  };
+  function wemovOrder(p) {
+    const orders = [];
+    for (const r of p.rows.filter(rowFilled)) for (const n of r.order.split(/[^\dA-Za-z]+/)) if (n && !orders.includes(n)) orders.push(n);
+    return `${orders.join("/")} - ${cleanName(p.name)} (${p.date.slice(8, 10)}/${p.date.slice(5, 7)} AS ${p.time})`;
+  }
+  function wemovItems(p) { // o mesmo produto em dois pedidos vira uma linha só, somada
+    const map = new Map();
+    for (const r of p.rows.filter(rowFilled)) {
+      const prod = productByName(r.product), it = map.get(prod.code);
+      if (it) { it.qty = round(it.qty + ptQty(r.qty)); it.times++; }
+      else map.set(prod.code, {...prod, qty: ptQty(r.qty), times: 1});
+    }
+    return [...map.values()];
+  }
+  function wemovWorkbook(order, items, withUnit) {
+    const wb = new ExcelJS.Workbook(), ws = wb.addWorksheet("SAÍDA", {views: [{showGridLines: false}]});
+    const line = {style: "thin", color: {argb: "FF000000"}}, border = {left: line, right: line, top: line, bottom: line};
+    ws.columns = [["PEDIDO", 60], ["SKU", 16.5], ["PRODUTO", 60], ["QUANTIDADE", 13], ["UNIDADE", 13.25], ["LOTE", 16.875], ["VALIDADE", 16.875],
+      ["FABRICACAO", 14.875], ["AGRUPAMENTO", 16], ["IMPORTAR ITENS", 21]].map(([header, width]) => ({header, width, style: {font: {name: "Calibri", size: 12}}}));
+    for (const it of items) ws.addRow([order, it.code, it.raw, it.qty, withUnit && it.unit ? it.unit : null, null, null, null, null, null]);
+    ws.eachRow((row, n) => { for (let c = 1; c <= 10; c++) {
+      const cell = row.getCell(c); cell.border = border;
+      if (c !== 4 || n === 1) cell.numFmt = "@"; // texto, como no modelo; a quantidade vai como número
+      if (n === 1) { cell.font = {name: "Calibri", size: 12, bold: true}; cell.alignment = {horizontal: "center", vertical: "middle"}; }
+    } });
+    return wb;
+  }
+  /* mais parecidos primeiro, para ligar um nome escrito à mão ao do cadastro */
+  function similar(name) {
+    const words = v => fold(v).split(/[^A-Z0-9]+/).filter(w => w.length > 1), mine = words(name);
+    return products().list.filter(p => p.code).map(p => {
+      const other = words(p.name), hit = mine.filter(w => other.includes(w)).length;
+      return {p, score: hit / Math.max(1, mine.length) + hit / Math.max(1, other.length)};
+    }).filter(x => x.score > .5).sort((a, b) => b.score - a.score).slice(0, 6).map(x => x.p);
+  }
+  function linkProducts(names) {
+    openModal("Escolher o produto do Wemov", `<form id="lkForm">
+      <p class="muted" style="margin-top:0">${names.length === 1 ? "Este nome não está" : "Estes nomes não estão"} no cadastro com código. Escolha o produto certo do Wemov. O nome no pedido e na foto passa a ser o do cadastro.</p>
+      ${names.map((n, i) => { const s = similar(n); return `<div class="field lk-item"><label for="lk${i}">${esc(n)}</label>
+        <input id="lk${i}" list="lkAll" autocomplete="off" placeholder="Escreva o nome ou o código">
+        ${s.length ? `<div class="lk-tips">${s.map(p => `<button type="button" class="smallbtn" data-lk="${i}" data-name="${esc(p.name)}">${esc(p.name)}</button>`).join("")}</div>` : ""}</div>`; }).join("")}
+      <datalist id="lkAll">${products().list.filter(p => p.code).map(p => `<option value="${esc(p.name)}" label="Código ${esc(p.code)}">`).join("")}</datalist>
+      <div class="modal-actions"><button type="button" class="btn secondary" onclick="closeModal()">Cancelar</button><button class="btn">Continuar</button></div></form>`, {noFocus: true});
+    $("lkForm").onclick = e => { const b = e.target.closest("[data-lk]"); if (b) $("lk" + b.dataset.lk).value = b.dataset.name; };
+    $("lkForm").onsubmit = async e => {
+      e.preventDefault();
+      const picked = names.map((n, i) => { const v = $("lk" + i).value; return productByName(v); });
+      const bad = picked.findIndex(p => !p || !p.code);
+      if (bad >= 0) { toast("Escolha um produto do cadastro para " + names[bad] + ".", true); $("lk" + bad).focus(); return; }
+      photo.rows.forEach(r => { const i = names.findIndex(n => fold(n) === fold(r.product)); if (i >= 0) r.product = picked[i].name; });
+      saveDraft();
+      for (const n of names) { const old = PH + fold(n); if (productNames.has(old)) try { await dropProduct(old); } catch { /* fica na lista */ } }
+      renderRows(); renderPreview(); wemovFile();
+    };
+  }
+  function wemovFile() {
+    if (!photoReady()) return;
+    if (!products().byCode.size) {
+      confirmModal({title: "Falta o cadastro do Wemov", confirmText: "Abrir Produtos salvos",
+        message: "Para montar a planilha, preciso do código de cada produto. Importe uma vez o cadastro de produtos exportado do Wemov."}).then(ok => ok && openProducts());
+      return;
+    }
+    const rows = photo.rows.filter(rowFilled), wrong = rows.find(r => !(ptQty(r.qty) > 0));
+    if (wrong) { toast(`Confira a quantidade de ${wrong.product}: "${wrong.qty}" não é um número.`, true); return; }
+    const loose = [...new Map(rows.filter(r => !(productByName(r.product) || {}).code).map(r => [fold(r.product), cleanProduct(r.product)])).values()];
+    if (loose.length) { linkProducts(loose); return; }
+    const order = wemovOrder(photo), items = wemovItems(photo), summed = items.filter(i => i.times > 1);
+    openModal("Planilha para o Wemov", `
+      <p class="muted" style="margin-top:0">Vai criar uma separação só, com este nome:</p>
+      <p class="wm-order">${esc(order)}</p>
+      <div class="or-items"><div class="or-item or-item-head"><span>Produto</span><span>Quantidade</span><span>Código</span></div>${items.map(i =>
+        `<div class="or-item"><span>${esc(i.name)}</span><b>${qtyText(i.qty)}${esc(i.unit)}</b><span>${esc(i.code)}</span></div>`).join("")}</div>
+      ${summed.length ? `<p class="muted">${summed.map(i => esc(i.name)).join(", ")}: estava em mais de uma linha e foi somado.</p>` : ""}
+      <p class="muted">Lote e validade vão vazios, para o Wemov escolher.</p>
+      <label class="checkline"><input type="checkbox" id="wmUnit" ${readLS(LS_UNIT, false) ? "checked" : ""}> Preencher também a unidade (L, KG, DS). Marque só se o Wemov pedir.</label>
+      <div class="modal-actions"><button class="btn secondary" onclick="closeModal()">Voltar</button><button class="btn" id="wmDown">Baixar planilha</button></div>`, {noFocus: true});
+    $("wmUnit").onchange = e => writeLS(LS_UNIT, e.target.checked);
+    $("wmDown").onclick = async e => {
+      e.currentTarget.disabled = true;
+      try {
+        if (!window.ExcelJS) throw new Error("o Excel não carregou. Confira a internet e atualize a página.");
+        const data = await wemovWorkbook(order, items, $("wmUnit").checked).xlsx.writeBuffer();
+        Orders.saveFile(new Blob([data], {type: "application/vnd.openxmlformats-officedocument.spreadsheetml.sheet"}), photoFile().replace(/^PEDIDO/, "WEMOV").replace(/\.jpg$/, ".xlsx"));
+        closeModal(); await photoDone("Planilha do Wemov baixada.");
+      } catch (err) { if ($("wmDown")) $("wmDown").disabled = false; toast("Não consegui gerar a planilha: " + err.message, true); }
+    };
+  }
+  /* código embaixo de cada produto, só na tela: na foto não sai */
+  function renderCodes() {
+    const has = products().byCode.size > 0;
+    document.querySelectorAll("#phRows .ph-code").forEach((el, i) => {
+      const name = photo && photo.rows[i] ? photo.rows[i].product.trim() : "", p = name && productByName(name);
+      el.textContent = !has || !name ? "" : p && p.code ? "Código " + p.code : "Sem código do Wemov";
+      el.classList.toggle("off", !!has && !!name && !(p && p.code));
+    });
   }
   async function saveOnly() { // guardar ou corrigir sem gerar imagem
     if (!photo.name.trim() || !photo.rows.some(r => r.product.trim())) {
@@ -643,7 +845,7 @@ const Loading = (() => {
     return !!navigator.canShare && navigator.canShare({files: [new File(["x"], "x.jpg", {type: "image/jpeg"})]});
   } catch { return false; } };
   const askReplace = () => !photo.name && !photo.rows.some(rowFilled) ? true
-    : confirmModal({title: "Começar outra foto", message: "Os dados preenchidos na foto atual serão trocados.", confirmText: "Continuar"});
+    : confirmModal({title: "Começar outro pedido", message: "Os dados preenchidos no pedido atual serão trocados.", confirmText: "Continuar"});
   async function photoFromSheet() {
     if (!load || !await askReplace()) return;
     const one = load.orders.length === 1 ? load.orders[0] : "";
@@ -716,6 +918,12 @@ const Loading = (() => {
     $("phRows").oninput = e => {
       const d = e.target.dataset;
       photo.rows[d.row][d.field] = e.target.value; saveDraft(); renderPreview();
+      if (d.field === "product") renderCodes();
+    };
+    $("phRows").onchange = e => { // escreveu só o código: troca pelo nome
+      const d = e.target.dataset; if (d.field !== "product") return;
+      const p = products().byCode.get(e.target.value.trim());
+      if (p) { photo.rows[d.row].product = e.target.value = p.name; saveDraft(); renderPreview(); renderCodes(); }
     };
     $("phRows").onkeydown = e => { // Enter desce para a mesma coluna da linha de baixo
       if (e.key !== "Enter" || !e.target.dataset.field) return;
@@ -753,6 +961,7 @@ const Loading = (() => {
       document.querySelector(`#phRows [data-row="${photo.rows.length - 1}"][data-field="product"]`).focus();
     };
     $("phClear").onclick = async () => { if (await askReplace()) { photo = blankPhoto(); saveDraft(); renderPhotoForm(); $("phHint").classList.add("hidden"); } };
+    $("phWemov").onclick = wemovFile;
     $("phDownload").onclick = downloadPhoto;
     $("phCopy").onclick = copyPhoto;
     $("phSaveOnly").onclick = saveOnly;
@@ -785,6 +994,6 @@ const Loading = (() => {
     await loadSaved(); renderCoops(); renderProductList();
   }
   const reload = async () => { if (started) { await loadSaved(); renderCoops(); renderProductList(); } };
-  return {open, openSaved, reload, view: () => current, show: v => { if (started) show(v); }, backupData, restore, savedNames: () => cooperados.map(c => c.name), fold, toNumber, parseWorkbook, parseOrderCell, buildText, shortLot, parsePasted, dayToISO, drawPhoto};
+  return {open, openSaved, reload, view: () => current, show: v => { if (started) show(v); }, backupData, restore, savedNames: () => cooperados.map(c => c.name), fold, toNumber, parseWorkbook, parseOrderCell, buildText, shortLot, parsePasted, dayToISO, drawPhoto, parseCatalog, wemovOrder, wemovItems};
 })();
 window.Loading = Loading;
