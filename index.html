@@ -4,7 +4,7 @@
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover">
 <meta name="theme-color" content="#17452f">
-<title>COAP | Controle de Recebimentos v2.8.0</title>
+<title>COAP | Controle de Recebimentos v2.8.1</title>
 <link rel="icon" href="assets/icone-192.png">
 <link rel="apple-touch-icon" href="assets/icone-192.png">
 <link rel="manifest" href="manifest.webmanifest">
@@ -207,7 +207,7 @@ try{var t=localStorage.getItem("coap_tema_v1")||"auto";document.documentElement.
           <div class="field"><label for="phDate">Data do carregamento</label><input id="phDate" type="date"></div>
           <div class="field"><label for="phTime">Horário</label><input id="phTime" type="time"></div>
         </div>
-        <div class="panel-head ph-products-head"><h3>Produtos</h3><button class="btn secondary small" id="phReorder" aria-pressed="false">Mudar a ordem</button></div>
+        <div class="panel-head ph-products-head"><h3>Produtos</h3><div class="row"><button class="btn secondary small" id="phProdManage">Produtos salvos</button><button class="btn secondary small" id="phReorder" aria-pressed="false">Mudar a ordem</button></div></div>
         <p class="muted">No computador, dá para copiar as linhas do Excel e colar no primeiro campo.</p>
         <div class="infobox hidden" id="phHint"></div>
         <datalist id="phProducts"></datalist>
@@ -392,7 +392,7 @@ try{var t=localStorage.getItem("coap_tema_v1")||"auto";document.documentElement.
     </section>
   </section>
 
-  <div class="footer">Cooperativa Agropecuária Primavera. Versão 2.8.0</div>
+  <div class="footer">Cooperativa Agropecuária Primavera. Versão 2.8.1</div>
 </main>
 </div>
 

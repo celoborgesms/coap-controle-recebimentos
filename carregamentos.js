@@ -1,4 +1,4 @@
-/* COAP — Carregamentos (v2.4.0)
+/* COAP — Carregamentos (v2.8.1)
    1) Lotes para o WhatsApp: lê a planilha "Reservas" do WMS, soma por
       produto + lote e monta o texto pronto para copiar.
    2) Foto do pedido: monta a tabela do cooperado (produto, quantidade,
@@ -12,6 +12,8 @@ const Loading = (() => {
   let started = false;
   let cooperados = [];          // [{id, name}]
   let productNames = new Map(); // SKU -> nome corrigido pela pessoa
+  // produtos da foto do pedido: ficam na mesma tabela, com este começo no código
+  const PH = "FOTO:";
   let cloudReady = false;       // tabelas da v2.3 já existem no Supabase?
   let sheet = null;             // resultado da leitura do Excel
   let load = null;              // carga escolhida
@@ -164,12 +166,17 @@ const Loading = (() => {
     if (CLOUD) {
       const [c, n] = await Promise.all([
         sb.from("cooperados").select("id,name").order("name"),
-        sb.from("product_names").select("sku,name")]);
+        sb.from("product_names").select("sku,name").order("sku").limit(1000)]);
       const err = c.error || n.error;
       if (!err) {
         cloudReady = true;
         cooperados = c.data || [];
-        productNames = new Map((n.data || []).map(r => [r.sku, r.name]));
+        const rows = n.data || [];
+        for (let more = rows.length === 1000; more;) { // o banco entrega de 1000 em 1000
+          const {data} = await sb.from("product_names").select("sku,name").order("sku").range(rows.length, rows.length + 999);
+          rows.push(...(data || [])); more = !!data && data.length === 1000;
+        }
+        productNames = new Map(rows.map(r => [r.sku, r.name]));
       } else if (!["42P01", "PGRST205"].includes(err.code)) problem = err.message;
     }
     await Orders.checkReady();
@@ -264,6 +271,117 @@ const Loading = (() => {
       if (b.dataset.edit) editCooperado(c);
       else if (b.dataset.del) removeCooperado(c);
       else { photo.name = $("phName").value = c.name; saveDraft(); renderCoops(); renderPreview(); closeModal(); }
+    };
+  }
+  /* ---------- produtos da foto: lista própria, cresce sozinha ---------- */
+  const photoProducts = () => [...productNames].filter(([k]) => k.startsWith(PH) && k !== PH)
+    .map(([key, name]) => ({key, name})).sort((a, b) => a.name.localeCompare(b.name, "pt-BR"));
+  const cleanProduct = v => String(v ?? "").replace(/\s+/g, " ").trim();
+  /* guarda os que ainda não estão na lista e devolve quantos entraram */
+  async function learnProducts(names, mark) {
+    const fresh = new Map();
+    for (const v of names) {
+      const name = cleanProduct(v), key = PH + fold(name);
+      if (name && !productNames.has(key)) fresh.set(key, name);
+    }
+    const n = fresh.size;
+    if (mark) fresh.set(PH, "-"); // já aproveitou os pedidos antigos: não repete
+    if (!fresh.size) return 0;
+    if (cloudReady) {
+      const {error} = await sb.from("product_names").upsert([...fresh].map(([sku, name]) => ({sku, name})), {onConflict: "sku", ignoreDuplicates: true});
+      if (error) throw new Error(error.message);
+    }
+    fresh.forEach((name, key) => productNames.set(key, name));
+    if (!cloudReady) writeLS(LS_NAMES, [...productNames]);
+    renderProductList();
+    return n;
+  }
+  /* na primeira vez, começa com o que já foi escrito nas fotos salvas */
+  async function seedProducts() {
+    if (productNames.has(PH) || (CLOUD && !(cloudReady && Orders.isReady()))) return;
+    try {
+      const rows = CLOUD ? await fetchAllRows(() => sb.from("loading_orders").select("id,items").eq("source", "foto").order("id"))
+        : ((await Orders.backupData()).orders || []).filter(r => r.source === "foto");
+      await learnProducts(rows.flatMap(r => (r.items || []).map(i => i.product)), true);
+    } catch { /* tenta de novo na próxima vez */ }
+  }
+  function renderProductList() {
+    const list = photoProducts();
+    $("phProducts").innerHTML = list.map(p => `<option value="${esc(p.name)}">`).join("");
+    $("phProdManage").textContent = list.length ? `Produtos salvos (${list.length})` : "Produtos salvos";
+  }
+  async function dropProduct(key) {
+    if (cloudReady) {
+      const {error} = await sb.from("product_names").delete().eq("sku", key);
+      if (error) throw new Error(error.message);
+    }
+    productNames.delete(key);
+    if (!cloudReady) writeLS(LS_NAMES, [...productNames]);
+    renderProductList();
+  }
+  function editProduct(p) {
+    openModal("Editar produto", `<form id="prodForm">
+      <div class="field"><label for="prodName">Nome do produto</label><input id="prodName" value="${esc(p.name)}" autocomplete="off"></div>
+      <p class="muted">Muda só a lista. Os pedidos já salvos continuam como estão.</p>
+      <div class="modal-actions"><button type="button" class="btn secondary" id="prodBack">Voltar</button>
+      <button class="btn" type="submit" id="prodSave">Salvar</button></div></form>`, {back: openProducts});
+    $("prodBack").onclick = openProducts;
+    $("prodForm").onsubmit = async e => {
+      e.preventDefault();
+      const name = cleanProduct($("prodName").value), key = PH + fold(name);
+      if (!name) { toast("Escreva o nome do produto.", true); return; }
+      if (key !== p.key && productNames.has(key)) { toast("Esse produto já está salvo.", true); return; }
+      $("prodSave").disabled = true;
+      try {
+        if (cloudReady) {
+          const {error} = await sb.from("product_names").upsert({sku: key, name, updated_at: new Date().toISOString()});
+          if (error) throw new Error(error.message);
+        }
+        productNames.set(key, name);
+        if (key !== p.key) await dropProduct(p.key);
+        if (!cloudReady) writeLS(LS_NAMES, [...productNames]);
+        renderProductList(); openProducts(); toast("Produto alterado.");
+      } catch (err) { $("prodSave").disabled = false; toast("Não consegui alterar: " + err.message, true); }
+    };
+  }
+  function openProducts() {
+    const total = photoProducts().length;
+    openModal("Produtos salvos", `
+      <p class="muted" style="margin-top:0">Os produtos entram aqui sozinhos quando você salva, baixa ou envia a foto. Toque em um nome para colocar no pedido.</p>
+      <form class="coop-add" id="prodAdd"><input id="prodNew" placeholder="Novo produto" aria-label="Novo produto" autocomplete="off"><button class="btn">Salvar</button></form>
+      ${total > 8 ? `<input class="coop-search" id="prodSearch" type="search" placeholder="Procurar" aria-label="Procurar produto">` : ""}
+      <div class="coop-list" id="prodList"></div>`, {noFocus: true});
+    const draw = () => {
+      const words = fold($("prodSearch") ? $("prodSearch").value : "").split(" ");
+      $("prodList").innerHTML = photoProducts().filter(p => words.every(w => p.key.slice(PH.length).includes(w))).map(p => `<div class="coop-row">
+        <button class="coop-pick" data-pick="${esc(p.key)}">${esc(p.name)}</button>
+        <button class="smallbtn" data-edit="${esc(p.key)}" aria-label="Editar ${esc(p.name)}">${icon("pencil")}<span>Editar</span></button>
+        <button class="smallbtn dangertext" data-del="${esc(p.key)}" aria-label="Apagar ${esc(p.name)}">${icon("trash")}<span>Apagar</span></button></div>`).join("") ||
+        `<p class="muted">${photoProducts().length ? "Nenhum produto encontrado." : "Nenhum produto salvo ainda."}</p>`;
+    };
+    draw();
+    if ($("prodSearch")) $("prodSearch").oninput = draw;
+    $("prodAdd").onsubmit = async e => {
+      e.preventDefault();
+      const name = cleanProduct($("prodNew").value);
+      if (!name) { toast("Escreva o nome do produto.", true); return; }
+      try { toast(await learnProducts([name]) ? "Produto salvo." : "Esse produto já está salvo."); $("prodNew").value = ""; draw(); }
+      catch (err) { toast("Não consegui salvar: " + err.message, true); }
+    };
+    $("prodList").onclick = async e => {
+      const b = e.target.closest("button"); if (!b) return;
+      const key = b.dataset.pick || b.dataset.edit || b.dataset.del, name = productNames.get(key);
+      if (b.dataset.edit) { editProduct({key, name}); return; }
+      if (b.dataset.del) {
+        try { await dropProduct(key); draw(); toast(name + " saiu da lista."); }
+        catch (err) { toast("Não consegui apagar: " + err.message, true); }
+        return;
+      }
+      let i = photo.rows.findIndex(r => !r.product.trim());
+      if (i < 0) i = photo.rows.push(blankRow()) - 1;
+      photo.rows[i].product = name;
+      saveDraft(); renderRows(); renderPreview(); closeModal();
+      document.querySelector(`#phRows [data-row="${i}"][data-field="qty"]`).focus();
     };
   }
   async function saveProductName(p) {
@@ -414,13 +532,9 @@ const Loading = (() => {
     renderCoops(); renderRows(); renderPreview();
   }
   function renderRows() {
-    const known = new Set();
-    notes.forEach(n => (n.items || []).forEach(i => i.product && known.add(String(i.product).trim())));
-    if (load) load.products.forEach(p => known.add(p.name));
-    productNames.forEach(n => known.add(n));
-    $("phProducts").innerHTML = [...known].sort().map(n => `<option value="${esc(n)}">`).join("");
+    renderProductList();
     $("phRows").innerHTML = photo.rows.map((r, i) => `<div class="ph-row">
-      <input data-row="${i}" data-field="product" list="phProducts" value="${esc(r.product)}" placeholder="Produto" aria-label="Produto da linha ${i + 1}">
+      <input data-row="${i}" data-field="product" list="phProducts" autocomplete="off" value="${esc(r.product)}" placeholder="Produto" aria-label="Produto da linha ${i + 1}">
       <input data-row="${i}" data-field="qty" inputmode="decimal" value="${esc(r.qty)}" placeholder="Quantidade" aria-label="Quantidade da linha ${i + 1}">
       <input data-row="${i}" data-field="order" value="${esc(r.order)}" placeholder="Pedido" aria-label="Pedido da linha ${i + 1}">
       <span class="ph-row-actions">
@@ -484,6 +598,7 @@ const Loading = (() => {
     .replace(/[^\w]+/g, "-").replace(/^-|-$/g, ""), photo.date.slice(8, 10) + "-" + photo.date.slice(5, 7)].join("-") + ".jpg";
   /* A imagem não vai para o banco: só o texto do pedido. */
   async function photoDone(message) {
+    learnProducts(photo.rows.map(r => r.product)).catch(() => {}); // sem internet: entra na próxima
     try {
       await Orders.savePhoto(photo); saveDraft();
       toast(message + " Pedido guardado em Pedidos salvos.");
@@ -591,6 +706,7 @@ const Loading = (() => {
       $(id).oninput = e => { photo[k] = k === "name" ? e.target.value.toUpperCase() : e.target.value; saveDraft(); renderPreview(); if (k === "name") renderCoops(); };
     $("phSave").onclick = () => addCooperado(photo.name);
     $("phManage").onclick = openManager;
+    $("phProdManage").onclick = openProducts;
     $("phNameClear").onclick = () => { photo.name = $("phName").value = ""; saveDraft(); renderCoops(); renderPreview(); $("phName").focus(); };
     $("phReorder").onclick = () => {
       const on = $("phRows").classList.toggle("reordering");
@@ -652,7 +768,7 @@ const Loading = (() => {
     bind(); show(current); renderPhotoForm();
     try { await loadSaved(); }
     catch (e) { toast("Não consegui carregar os cooperados salvos: " + e.message, true); }
-    renderCoops(); renderRows();
+    renderCoops(); renderRows(); seedProducts();
   }
   const backupData = async () => { if (!started) await loadSaved(); return {
     cooperados: cooperados.map(c => c.name), productNames: [...productNames]}; };
@@ -666,9 +782,9 @@ const Loading = (() => {
       cooperados.push(...names.map(name => ({id: uid(), name}))); writeLS(LS_COOP, cooperados);
       (products || []).forEach(([k, v]) => productNames.set(k, v)); writeLS(LS_NAMES, [...productNames]);
     }
-    await loadSaved(); renderCoops();
+    await loadSaved(); renderCoops(); renderProductList();
   }
-  const reload = async () => { if (started) { await loadSaved(); renderCoops(); } };
+  const reload = async () => { if (started) { await loadSaved(); renderCoops(); renderProductList(); } };
   return {open, openSaved, reload, view: () => current, show: v => { if (started) show(v); }, backupData, restore, savedNames: () => cooperados.map(c => c.name), fold, toNumber, parseWorkbook, parseOrderCell, buildText, shortLot, parsePasted, dayToISO, drawPhoto};
 })();
 window.Loading = Loading;

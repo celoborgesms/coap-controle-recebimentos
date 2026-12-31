@@ -1,4 +1,9 @@
-# COAP — Controle de Recebimentos (v2.8.0)
+# COAP — Controle de Recebimentos (v2.8.1)
+
+Novidades da v2.8.1: a foto do pedido tem lista própria de produtos (não usa mais os
+das notas), que cresce sozinha ao salvar, baixar ou enviar a foto. Dá para editar em
+Produtos salvos. Fica na tabela product_names com o código começando por FOTO:.
+Nada muda no Supabase.
 
 Novidades da v2.8.0: apagar de uma vez os pedidos importados do bloco de notas (uma
 linha só no histórico, recuperável por 30 dias); limpar a planilha em Lotes para o
